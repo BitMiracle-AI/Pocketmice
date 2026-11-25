@@ -57,6 +57,8 @@ function heardOf(spaceId: string, isIt: (file: DriveFile) => boolean): DriveFile
  * already knows all about, from the folder it was listed in: the page shows it at once, picked, and the api says
  * a moment later what it is now. What nothing has told of yet (an address opened from outside) has no answer
  * until the api gives one, and the page says that it waits.
+ * What this read answered before comes first, though, as with every read: a file that was picked a while ago,
+ * and renamed or moved since from its row, is shown as it was then for the moment the api takes to answer.
  */
 export function fileQuery(spaceId: string, fileId: string) {
   return queryOptions({

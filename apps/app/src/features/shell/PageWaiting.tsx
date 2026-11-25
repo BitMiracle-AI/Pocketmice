@@ -15,8 +15,9 @@ export interface Read {
  * What a page inside the frame shows in its place while what it reads is on its way: its bar, and under it what
  * Waiting shows. A page is gone to at once and reads what it shows then (see lib/api.ts): this is the page until
  * the answers are there. title is what the bar at the top calls the page; reads is what the page waits for.
- * It is for a page of cards, and stands on the ground they will stand on: the ground does not change under the
- * person when the answers come.
+ * It is for a page of cards, and stands on the ground they will stand on, so that the ground does not change
+ * under the person when the answers come. (It does for a trash that turns out to be empty, which is drawn on no
+ * such ground.)
  */
 export function PageWaiting({ title, reads }: { title: string; reads: readonly Read[] }) {
   return (
