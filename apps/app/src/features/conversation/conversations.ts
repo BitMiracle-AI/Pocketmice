@@ -102,13 +102,24 @@ export interface Opening {
 }
 
 /**
+ * Whether the cache has the answer to a read and is not asking for it. The cache asks again for an answer that
+ * was marked stale or is old the moment a page turns to the read, and at once for one that is marked stale while
+ * a page reads it: so an answer it is not asking for is as true as it is known to be.
+ * This does not go by whether the answer is fresh: an answer grows old while a page waits on another one, and
+ * nothing asks for it again then.
+ */
+function isSettled(read: { data: unknown; fetchStatus: string; isError: boolean }): boolean {
+  return read.data !== undefined && read.fetchStatus === 'idle' && !read.isError;
+}
+
+/**
  * Opens the conversation conversationId of a space for its page: reads the conversation, and then the messages
  * the page opens with.
  * The page is there at once, and says that it waits. It shows the conversation from the moment both answers are
  * what is true now, and not before: as it opens it decides, from what it is handed then, where what the person has
  * not read begins and where the page stands. So what the cache holds is used while it is fresh, and waited for
- * when it was marked stale or is old: a conversation shown a moment ago opens at once, and one in which something
- * happened since opens when the api has said what.
+ * when it was marked stale or is old (isSettled): a conversation shown a moment ago opens at once, and one in
+ * which something happened since opens when the api has said what.
  * Once open it stays open for as long as the address names it: what is read again while the person looks on is
  * handed on as it comes.
  * conversationId is the one in the address, which anyone can write: what is no id, and an id the person can read
@@ -121,14 +132,14 @@ export function useOpening(spaceId: string, conversationId: string): Opening {
   // the address goes from one conversation to another: each is opened anew, also one that was open a moment ago
   const [openId, setOpenId] = useState<string | null>(null);
   const wasOpen = openId === conversationId;
-  const told = found.data !== undefined && !found.isStale;
+  const told = isSettled(found);
   // Where the messages begin is known once the conversation has said where it ends now. The page reads them
   // itself from then on (the same answer, under the same name)
   const first = useQuery({
     ...messagesQuery(spaceId, conversationId, windowStart(found.data?.conversation.lastMessageNumber ?? 0)),
     enabled: told && !wasOpen
   });
-  const open = wasOpen || (told && first.data !== undefined && !first.isStale);
+  const open = wasOpen || (told && isSettled(first));
   const nowOpen = open ? conversationId : null;
   if (nowOpen !== openId) setOpenId(nowOpen);
 
