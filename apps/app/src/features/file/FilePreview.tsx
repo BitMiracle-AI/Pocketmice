@@ -31,14 +31,16 @@ import {
 } from './preview';
 import { rowsOf } from './rows';
 import { fileText } from './text';
+import { type ZipList, zipListOf } from './zip';
 
-// What a file holds, shown where the file is picked: the start of a text, a picture, a PDF, a video or a sound, or
-// an Office document (preview.ts says which). It is shown twice: small, in a box beside what else is known of the
-// file, and large, in a dialog.
-// The box is kept cheap: a text is plain there, and nothing is fetched for it of a PDF, a video, a sound or an
-// Office document. Large, a text is coloured as the language its name says, one written in Markdown is laid out
-// as the document it is, one that is a table (a CSV) as a table, a PDF is read in the reader the browser has, a
-// video or a sound is played by the player it has, and an Office document is shown by the document server.
+// What a file holds, shown where the file is picked: the start of a text, a picture, a PDF, a video or a sound, an
+// Office document, or the list of what a ZIP archive holds (preview.ts says which). It is shown twice: small, in a
+// box beside what else is known of the file, and large, in a dialog.
+// The box is kept cheap: a text is plain there, and nothing is fetched for it of a PDF, a video, a sound, an
+// Office document or an archive. Large, a text is coloured as the language its name says, one written in Markdown
+// is laid out as the document it is, one that is a table (a CSV) as a table, a PDF is read in the reader the
+// browser has, a video or a sound is played by the player it has, an Office document is shown by the document
+// server, and what an archive holds is listed.
 // The page asks the api where the bytes are (getFileDownloadUrl), and they are fetched there, from the storage:
 // by the page, for what it draws itself, and by the player, a part at a time, for what is played. Of an Office
 // document the page fetches nothing: it asks the api what to hand the document server (getFileOfficeView), which
@@ -69,26 +71,50 @@ function contentQuery(spaceId: string, fileId: string, versionId: string, bytes:
     queryKey: ['fileContent', versionId, bytes],
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: KEPT_FOR_MS,
-    queryFn: async ({ signal }) => {
-      const address = await addressOf(spaceId, fileId, versionId);
-      let response: Response;
-      try {
-        // The address is the storage's, and holding it is all the storage asks: nothing of the person goes along
-        response = await fetch(address, {
-          headers: bytes === null ? undefined : { range: `bytes=0-${bytes - 1}` },
-          signal
-        });
-        if (response.ok) return await response.arrayBuffer();
-      } catch (thrown) {
-        const failure = failureOfThrown(thrown, 'the preview');
-        throw new ApiFailure<'NOT_FOUND'>(failure.code, failure.message);
-      }
-      // What a storage answers a refusal with is its own, and not an error of the api
-      throw new ApiFailure<'NOT_FOUND'>(
-        'BAD_RESPONSE',
-        `The storage answered the preview with status ${response.status}.`
-      );
-    }
+    queryFn: ({ signal }) =>
+      fetchContent(spaceId, fileId, versionId, bytes === null ? null : { first: 0, last: bytes - 1 }, signal)
+  });
+}
+
+/**
+ * Fetches bytes of one version of a file from the storage: from first to last, both counted, or all of it when
+ * part is null. The api is asked where they are each time.
+ */
+async function fetchContent(
+  spaceId: string,
+  fileId: string,
+  versionId: string,
+  part: { first: number; last: number } | null,
+  signal: AbortSignal
+): Promise<ArrayBuffer> {
+  const address = await addressOf(spaceId, fileId, versionId);
+  let response: Response;
+  try {
+    // The address is the storage's, and holding it is all the storage asks: nothing of the person goes along
+    response = await fetch(address, {
+      headers: part === null ? undefined : { range: `bytes=${part.first}-${part.last}` },
+      signal
+    });
+    if (response.ok) return await response.arrayBuffer();
+  } catch (thrown) {
+    const failure = failureOfThrown(thrown, 'the preview');
+    throw new ApiFailure<'NOT_FOUND'>(failure.code, failure.message);
+  }
+  // What a storage answers a refusal with is its own, and not an error of the api
+  throw new ApiFailure<'NOT_FOUND'>('BAD_RESPONSE', `The storage answered the preview with status ${response.status}.`);
+}
+
+/**
+ * What one version of a ZIP archive holds, or null when it is no ZIP (zip.ts): read from the end of the file, and
+ * from one more part of it when the archive holds many things. Kept under the version, as the bytes are.
+ */
+function archiveQuery(spaceId: string, fileId: string, versionId: string, size: number) {
+  return queryOptions<ZipList | null, ApiFailure<'NOT_FOUND'>>({
+    queryKey: ['fileArchive', versionId],
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: KEPT_FOR_MS,
+    queryFn: ({ signal }) =>
+      zipListOf(size, (first, last) => fetchContent(spaceId, fileId, versionId, { first, last }, signal))
   });
 }
 
@@ -162,13 +188,13 @@ export function FilePreview({ file }: { file: DriveFile }) {
           </Quiet>
         ) : (
           <>
-            {preview.kind === 'pdf' || preview.kind === 'media' || preview.kind === 'office' ? (
+            {preview.kind === 'text' || preview.kind === 'image' ? (
+              <Small file={file} versionId={version.id} preview={preview} className="size-full" />
+            ) : (
               <Quiet>
                 <FileIcon name={file.name} className="size-10" />
-                {preview.kind === 'media' ? fileText.previewMedia : fileText.previewRead}
+                {fileText[LARGE_ONLY[preview.kind]]}
               </Quiet>
-            ) : (
-              <Small file={file} versionId={version.id} preview={preview} className="size-full" />
             )}
             <Button
               variant="secondary"
@@ -193,7 +219,13 @@ export function FilePreview({ file }: { file: DriveFile }) {
             )}
           </DialogHeader>
           {large && preview.kind !== 'none' && (
-            <Large file={file} versionId={version.id} preview={preview} className="h-[70vh] w-full" />
+            <Large
+              file={file}
+              versionId={version.id}
+              size={version.size}
+              preview={preview}
+              className="h-[70vh] w-full"
+            />
           )}
         </DialogContent>
       </Dialog>
@@ -203,6 +235,14 @@ export function FilePreview({ file }: { file: DriveFile }) {
 
 /** The sentence for a file that is not shown, by why it is not */
 const NONE = { kind: 'noPreview', large: 'previewTooLarge', empty: 'previewEmpty' } as const;
+
+/** The sentence in the small box of what is shown only large, by what it is */
+const LARGE_ONLY = {
+  pdf: 'previewRead',
+  office: 'previewRead',
+  media: 'previewMedia',
+  zip: 'previewList'
+} as const;
 
 /** What a preview says in place of the content: that it is on its way, that there is none, that it failed */
 function Quiet({ children }: { children: ReactNode }) {
@@ -239,8 +279,11 @@ function Failed({ file, className, children }: { file: DriveFile; className: str
 /** What can be shown of a file: every way of showing one but none */
 type Shown = Exclude<Preview, { kind: 'none' }>;
 
-/** What the page draws from bytes it fetches itself: not what a player plays, or the document server shows */
-type Drawn = Exclude<Shown, { kind: 'media' | 'office' }>;
+/**
+ * What the page draws from the first bytes of a file, or from all of them: not what a player plays, what the
+ * document server shows, or the list of an archive
+ */
+type Drawn = Exclude<Shown, { kind: 'media' | 'office' | 'zip' }>;
 
 /**
  * The bytes a preview is drawn from, in a box of the size className gives: while they are on their way the box
@@ -312,16 +355,20 @@ function Small({
 /**
  * The content shown large. A text written in Markdown is laid out as the document it is, and one that is a table
  * as a table, each with its text as it is written one tab away; any other text is coloured as the language its
- * name says. A picture, a PDF, what is played and an Office document are on a ground of their own.
+ * name says. A picture, a PDF, what is played and an Office document are on a ground of their own. What an
+ * archive holds is a table.
  */
 function Large({
   file,
   versionId,
+  size,
   preview,
   className
 }: {
   file: DriveFile;
   versionId: string;
+  /** How many bytes the version is */
+  size: number;
   preview: Shown;
   className: string;
 }) {
@@ -333,6 +380,7 @@ function Large({
   if (preview.kind === 'office') {
     return <Office key={versionId} file={file} versionId={versionId} className={className} />;
   }
+  if (preview.kind === 'zip') return <Archive file={file} versionId={versionId} size={size} className={className} />;
   return (
     <Fetched
       file={file}
@@ -436,6 +484,49 @@ function Pdf({ bytes, file, className }: { bytes: ArrayBuffer; file: DriveFile; 
     );
   }
   return address && <iframe src={address} title={file.name} className={cn('border-0', className)} />;
+}
+
+/**
+ * What a ZIP archive holds, as a table: each thing with its path in the archive, a folder with a / at its end,
+ * and a file with how large it is unpacked. Nothing is unpacked, and nothing in the archive is opened from here:
+ * the list says what a download would bring. Of an archive that holds more than is read of its list, the first
+ * are listed, and a line over the table says so.
+ */
+function Archive({
+  file,
+  versionId,
+  size,
+  className
+}: {
+  file: DriveFile;
+  versionId: string;
+  size: number;
+  className: string;
+}) {
+  const space = useCurrentSpace();
+  const list = useQuery(archiveQuery(space.id, file.id, versionId, size));
+
+  if (list.isPending) return <Waiting className={className} />;
+  if (list.isError || list.data === null || list.data.entries.length === 0) {
+    return (
+      <Failed file={file} className={className}>
+        {list.isError ? thrownText(list.error) : list.data === null ? fileText.previewNotZip : fileText.previewZipEmpty}
+      </Failed>
+    );
+  }
+  const { entries, of } = list.data;
+  const rows = [
+    [fileText.name, fileText.size],
+    ...entries.map((entry) => (entry.folder ? [`${entry.name}/`, ''] : [entry.name, formatSize(entry.size)]))
+  ];
+  return (
+    <div className="flex flex-col gap-2">
+      {entries.length < of && (
+        <p className="text-sm text-muted-foreground">{fileText.previewZipCut(entries.length, of)}</p>
+      )}
+      <Rows rows={rows} className={className} />
+    </div>
+  );
 }
 
 /**

@@ -126,6 +126,10 @@ export const zhHans: typeof en = {
   previewMedia: '放大后在这里播放',
   previewNotPlayable: '这个文件在这里播放不了',
   previewNotShown: '这个文档在这里显示不了',
+  previewList: '放大后查看里面有什么',
+  previewNotZip: '这个文件不是 ZIP 压缩包',
+  previewZipEmpty: '这个压缩包里什么都没有',
+  previewZipCut: (listed, all) => `里面共 ${all} 项，这是前 ${listed} 项。`,
   previewDocument: '文档',
   previewTable: '表格',
   previewSource: '原文'

@@ -59,10 +59,16 @@ test('what the page does not draw has no preview, and neither has a file with no
   assert.deepEqual(previewOf('README', 5000, false), { kind: 'none', why: 'kind' });
   assert.deepEqual(previewOf('.md', 5000, false), { kind: 'none', why: 'kind' });
   assert.deepEqual(previewOf('archive.tar.gz', 5000, false), { kind: 'none', why: 'kind' });
+  assert.deepEqual(previewOf('archive.7z', 5000, false), { kind: 'none', why: 'kind' });
   assert.deepEqual(previewOf('empty.txt', 0, false), { kind: 'none', why: 'empty' });
   assert.deepEqual(previewOf('empty.png', 0, false), { kind: 'none', why: 'empty' });
   assert.deepEqual(previewOf('empty.pdf', 0, false), { kind: 'none', why: 'empty' });
-  assert.deepEqual(previewOf('empty.zip', 0, false), { kind: 'none', why: 'kind' });
+  assert.deepEqual(previewOf('empty.zip', 0, false), { kind: 'none', why: 'empty' });
+});
+
+test('of a ZIP archive the list of what it holds is shown, however large the archive is', () => {
+  assert.deepEqual(previewOf('photos.ZIP', 5000, false), { kind: 'zip' });
+  assert.deepEqual(previewOf('backup.zip', 900 * 1024 * 1024, false), { kind: 'zip' });
 });
 
 test('a PDF is shown by the reader the browser has, unless it is too large to hold', () => {
@@ -93,7 +99,7 @@ test('an Office document is shown where the server has a document server, and is
   // A document server changes nothing of what the page draws itself, or of what nothing here shows
   assert.deepEqual(previewOf('notes.md', 120, true), { kind: 'text', bytes: 120, cut: false });
   assert.deepEqual(previewOf('scan.pdf', 5000, true), { kind: 'pdf' });
-  assert.deepEqual(previewOf('archive.zip', 5000, true), { kind: 'none', why: 'kind' });
+  assert.deepEqual(previewOf('archive.rar', 5000, true), { kind: 'none', why: 'kind' });
   assert.deepEqual(previewOf('letter.odt', 5000, true), { kind: 'none', why: 'kind' });
 });
 

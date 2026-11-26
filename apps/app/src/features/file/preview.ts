@@ -1,12 +1,13 @@
 // What the page shows of a file without the person downloading it: the start of a text, a picture, a PDF, a video
-// or a sound, or an Office document. Which of them, and whether at all, is told by the end of the name and by the
-// size, with nothing of the browser in it.
+// or a sound, an Office document, or the list of what a ZIP archive holds. Which of them, and whether at all, is
+// told by the end of the name and by the size, with nothing of the browser in it.
 // The bytes of a file are always handed out as a download and never as a page (see getFileDownloadUrl in the
 // contract): the page fetches them and draws them itself, a text as text and a picture as a picture, so nothing a
 // file holds is ever run. A PDF is handed to the reader the browser has for one. A video or a sound is played by
 // the player the browser has, which fetches it from the storage itself, a part at a time: the page never holds
 // it, so there is no size it is too large at. An Office document is shown by the document server, on a server
-// that has one: it fetches the document itself, and the page holds nothing of it either.
+// that has one: it fetches the document itself, and the page holds nothing of it either. Of a ZIP archive the
+// page fetches the list at its end (zip.ts), however large the archive is, and unpacks nothing.
 
 /** How much of a text is shown, in bytes: its start. More than that is for a download */
 export const TEXT_PREVIEW_BYTES = 64 * 1024;
@@ -133,8 +134,8 @@ export function isPdf(bytes: ArrayBuffer): boolean {
 
 /**
  * How a file is shown: the first bytes of it as text, all of it as a picture of the type type, as a PDF, played as
- * a video or a sound of the type type, as an Office document, or not at all, and then why: it is empty, it is too
- * large to hold, or it is of a kind the page does not draw.
+ * a video or a sound of the type type, as an Office document, as the list of what a ZIP archive holds, or not at
+ * all, and then why: it is empty, it is too large to hold, or it is of a kind the page does not draw.
  * A picture that is scripted can carry a script (an SVG). Drawn as a picture it runs nothing; but the address it
  * is drawn from can be opened in a tab of its own, and an address of the page's own (blob:) would run the script
  * there as the person signed in. So it is drawn from a data: address, which belongs to no site.
@@ -145,6 +146,7 @@ export type Preview =
   | { kind: 'pdf' }
   | { kind: 'media'; as: 'video' | 'audio'; type: string }
   | { kind: 'office' }
+  | { kind: 'zip' }
   | { kind: 'none'; why: 'empty' | 'large' | 'kind' };
 
 /**
@@ -159,10 +161,12 @@ export function previewOf(name: string, size: number, office: boolean): Preview 
   const pdf = extension === 'pdf';
   const media = MEDIA[extension];
   const document = office && OFFICE_EXTENSIONS.has(extension);
-  if (!type && !text && !pdf && !media && !document) return { kind: 'none', why: 'kind' };
+  const zip = extension === 'zip';
+  if (!type && !text && !pdf && !media && !document && !zip) return { kind: 'none', why: 'kind' };
   if (size === 0) return { kind: 'none', why: 'empty' };
   if (media) return { kind: 'media', ...media };
   if (document) return { kind: 'office' };
+  if (zip) return { kind: 'zip' };
   if (pdf) return size > PDF_PREVIEW_MAX_BYTES ? { kind: 'none', why: 'large' } : { kind: 'pdf' };
   if (type) {
     const scripted = type === SVG_TYPE;

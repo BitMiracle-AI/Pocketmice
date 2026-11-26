@@ -148,6 +148,12 @@ export const en = {
   previewNotPlayable: 'This file cannot be played here',
   /** In place of an Office document the document server could not show, or that could not be reached */
   previewNotShown: 'This document cannot be shown here',
+  /** In the small box of a ZIP archive: what it holds is listed only once it is opened large */
+  previewList: 'Enlarge it to see what it holds',
+  previewNotZip: 'This file is not a ZIP archive',
+  previewZipEmpty: 'This archive holds nothing',
+  /** Over the list of an archive that holds more than is listed */
+  previewZipCut: (listed: number, all: number) => `The first ${listed} of the ${all} things it holds.`,
   /** The ways a text is shown large: one written in Markdown as a document, one that is a table as a table, and
    * either as it is written */
   previewDocument: 'Document',
