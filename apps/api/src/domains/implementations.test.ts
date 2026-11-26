@@ -38,6 +38,7 @@ async function definedOperations(): Promise<Map<string, Defined>> {
 const implementations = domainImplementations({
   db: {} as Db,
   storage: {} as FileStorage,
+  office: null,
   version: '1.2.3',
   signIn: { method: 'password' },
   reportError: () => {}

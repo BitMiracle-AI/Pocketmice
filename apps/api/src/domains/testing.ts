@@ -13,6 +13,7 @@ import { createTestDb, type TestDb } from '@pocketmice/db/testing';
 import { eq } from 'drizzle-orm';
 import { createApp } from '../app.ts';
 import { requireEnv } from '../env.ts';
+import { createOnlyOffice } from '../external/office/onlyOffice.ts';
 import type { FileStorage } from '../external/storage/fileStorage.ts';
 import { type MiniS3, startMiniS3 } from '../external/storage/miniS3.testing.ts';
 import { createS3Storage } from '../external/storage/s3Storage.ts';
@@ -29,6 +30,12 @@ export const WEB_ORIGIN = 'http://localhost:11211';
 
 /** An id that is written correctly and that nothing in the database has */
 export const NOBODY = '00000000-0000-4000-8000-000000000000';
+
+/**
+ * The document server the api of a test file has: its address, and the secret it would check signatures with.
+ * Nothing listens there: the api only signs for it, and a test reads the signature itself.
+ */
+export const TEST_OFFICE = { url: 'https://office.test', secret: 'the secret of the test document server' };
 
 /** The name of the bucket a test file keeps its bytes in, in the small S3 started for it */
 const BUCKET = 'files';
@@ -109,6 +116,7 @@ export function useTestApi(): TestApi {
       implementations: domainImplementations({
         db: connected,
         storage,
+        office: createOnlyOffice(TEST_OFFICE),
         version: '1.2.3',
         // A server that sends no mail. Signing in with a code is tested in domains/auth
         signIn: { method: 'password' },

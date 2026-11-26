@@ -11,7 +11,7 @@ import { domainImplementations } from './domains/implementations.ts';
 import { findMembership } from './domains/space/findMembership.ts';
 import { hostFromEnv, millisecondsFromEnv, portFromEnv } from './env.ts';
 import { logInternalError } from './http/errorLog.ts';
-import { auth, db, mail, storage, webOrigins } from './instances.ts';
+import { auth, db, mail, office, storage, webOrigins } from './instances.ts';
 
 // The ports of this project start at 11210, one for each unit that listens. A port that is taken is an error and
 // the process exits: it never picks another one.
@@ -29,6 +29,7 @@ const app = createApp({
   implementations: domainImplementations({
     db,
     storage,
+    office,
     version: manifest.version,
     signIn: auth.signIn,
     reportError: logInternalError

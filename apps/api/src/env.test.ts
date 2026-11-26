@@ -4,6 +4,7 @@ import {
   hostFromEnv,
   mailFromEnv,
   millisecondsFromEnv,
+  officeFromEnv,
   portFromEnv,
   requireEnv,
   requireOrigins,
@@ -127,6 +128,11 @@ function withMailEnv<Result>(settings: Record<string, string>, run: () => Result
   return withEnv(['SMTP_URL', 'MAIL_FROM', 'MAIL_TO_CONSOLE'], settings, run);
 }
 
+/** Runs with exactly these settings of the document server in the environment */
+function withOfficeEnv<Result>(settings: Record<string, string>, run: () => Result): Result {
+  return withEnv(['ONLYOFFICE_URL', 'ONLYOFFICE_JWT_SECRET'], settings, run);
+}
+
 const S3 = { S3_BUCKET: 'files', S3_REGION: 'us-east-1', S3_ACCESS_KEY_ID: 'id', S3_SECRET_ACCESS_KEY: 'secret' };
 
 test('files are kept in the bucket the environment names', () => {
@@ -213,4 +219,28 @@ test('one mail setting without the other, or one that is wrong, is an error that
   for (const from of ['Pocketmice', 'noreply@', '@example.com']) {
     assert.throws(() => withMailEnv({ ...MAIL, MAIL_FROM: from }, mailFromEnv), /MAIL_FROM has no email address/, from);
   }
+});
+
+const OFFICE = { ONLYOFFICE_URL: 'https://office.example.com', ONLYOFFICE_JWT_SECRET: 'shared' };
+
+test('a server shows Office documents when both settings of the document server are there, and none when neither is', () => {
+  assert.deepEqual(withOfficeEnv(OFFICE, officeFromEnv), { url: 'https://office.example.com', secret: 'shared' });
+  assert.equal(withOfficeEnv({}, officeFromEnv), null);
+  assert.equal(withOfficeEnv({ ONLYOFFICE_URL: '', ONLYOFFICE_JWT_SECRET: '' }, officeFromEnv), null);
+});
+
+test('one setting of the document server without the other, or an address that is none, is an error that does not repeat the secret', () => {
+  assert.throws(
+    () => withOfficeEnv({ ONLYOFFICE_URL: OFFICE.ONLYOFFICE_URL }, officeFromEnv),
+    /ONLYOFFICE_URL is set and ONLYOFFICE_JWT_SECRET is not/
+  );
+  assert.throws(
+    () => withOfficeEnv({ ONLYOFFICE_JWT_SECRET: 'shared' }, officeFromEnv),
+    (error: Error) =>
+      /ONLYOFFICE_JWT_SECRET is set and ONLYOFFICE_URL is not/.test(error.message) && !error.message.includes('shared')
+  );
+  assert.throws(
+    () => withOfficeEnv({ ...OFFICE, ONLYOFFICE_URL: 'office.example.com' }, officeFromEnv),
+    /ONLYOFFICE_URL is not an address/
+  );
 });

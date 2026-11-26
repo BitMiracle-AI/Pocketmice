@@ -92,6 +92,7 @@ function setup({ prepare, authDb = db, mail = false }: Options = {}) {
     implementations: domainImplementations({
       db,
       storage: {} as FileStorage,
+      office: null,
       version: '1.2.3',
       signIn: auth.signIn,
       reportError
@@ -529,8 +530,16 @@ test('a server says how people sign in, and the addresses of the other way are n
   const withCode = setup({ mail: true });
   const account = newAccount();
 
-  assert.deepEqual(await withPassword.call('getServerInfo', {}, null), { version: '1.2.3', signInMethod: 'password' });
-  assert.deepEqual(await withCode.call('getServerInfo', {}, null), { version: '1.2.3', signInMethod: 'emailCode' });
+  assert.deepEqual(await withPassword.call('getServerInfo', {}, null), {
+    version: '1.2.3',
+    signInMethod: 'password',
+    officePreview: false
+  });
+  assert.deepEqual(await withCode.call('getServerInfo', {}, null), {
+    version: '1.2.3',
+    signInMethod: 'emailCode',
+    officePreview: false
+  });
 
   assert.equal(await withPassword.call('requestSignInCode', { email: account.email }, null), 'UNKNOWN_OPERATION');
   assert.deepEqual(await refusal(await withPassword.post(CODE_SIGN_IN_PATH, { email: account.email, otp: '123456' })), [

@@ -379,6 +379,51 @@ export const getFileDownloadUrl = operation({
   errors: ['NOT_FOUND']
 });
 
+// Office documents (those of Word, Excel and PowerPoint, and their like) are not drawn by a browser. A server may
+// have a document server beside it, of ONLYOFFICE Docs, that shows them: getServerInfo says whether it has. The
+// document server fetches the bytes itself, from an address of the storage like the one getFileDownloadUrl gives,
+// and shows the document in a frame of its own, read only. It opens only what this operation signed, so who may
+// see a document is decided here, as it is for a download.
+// Only a person signed in is answered: the answer is of use to a page and to nothing else, so it is not a tool of
+// an agent or a method of the SDK.
+export const getFileOfficeView = operation({
+  name: 'getFileOfficeView',
+  description:
+    'What the document server of this server is handed to show an Office document, read only: of the version ' +
+    'versionId of a file, or of its content now when versionId is null. Answers with serverUrl, the address of ' +
+    'the document server (its script is at /web-apps/apps/api/documents/api.js), and config, which the editor ' +
+    'of that script is made with as it is, with how it is to look added: the document it names is the version, ' +
+    'by its id, fetched from an address of the storage, and its signature (token) is what the document server ' +
+    `opens it for. It is opened within ${DOWNLOAD_URL_SECONDS / 60} minutes or not at all: ask again each time ` +
+    'a document is to be shown. NOT_FOUND: there is no such file, it is a folder, it has no such version, or ' +
+    'this server has no document server (officePreview of getServerInfo says so).',
+  kind: 'read',
+  access: 'session',
+  belongsTo: 'space',
+  minRole: 'viewer',
+  input: z.object({ spaceId: id, fileId: id, versionId: id.nullable() }),
+  output: z.object({
+    serverUrl: z.string(),
+    config: z.object({
+      document: z.object({
+        /** What kind of file it is: the end of its name, without the dot */
+        fileType: z.string(),
+        /** The id of the version: the document server keeps what it made of a document under it */
+        key: z.string(),
+        /** The name of the file */
+        title: z.string(),
+        /** Where the document server fetches the bytes from: an address of the storage, good for a few minutes */
+        url: z.string(),
+        /** What may be done with the document, each by the name the document server has for it */
+        permissions: z.record(z.string(), z.boolean())
+      }),
+      editorConfig: z.object({ mode: z.literal('view') }),
+      token: z.string()
+    })
+  }),
+  errors: ['NOT_FOUND']
+});
+
 export const getFileByPath = operation({
   name: 'getFileByPath',
   description:

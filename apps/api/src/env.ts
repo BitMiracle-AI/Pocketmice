@@ -1,3 +1,4 @@
+import type { OnlyOfficeOptions } from './external/office/onlyOffice.ts';
 import type { S3Options } from './external/storage/s3Storage.ts';
 
 /** Reads an environment variable that must be set. A missing one is an error: there is no default */
@@ -87,7 +88,7 @@ export function storageFromEnv(): S3Options {
   };
 }
 
-/** Reads an address of the storage service that may be left out. One that is not an address is an error */
+/** Reads the address of a service, which may be left out. One that is not an address is an error */
 function addressFromEnv(name: string): string | undefined {
   const address = process.env[name];
   if (!address) return undefined;
@@ -98,6 +99,23 @@ function addressFromEnv(name: string): string | undefined {
     );
   }
   return address;
+}
+
+/**
+ * Reads what shows Office documents, when something does: a document server (see external/office/onlyOffice.ts),
+ * named by ONLYOFFICE_URL, and the secret it shares with the api, ONLYOFFICE_JWT_SECRET. The two go together:
+ * with both the server shows Office documents, with neither it shows none, and one without the other is an error.
+ */
+export function officeFromEnv(): OnlyOfficeOptions | null {
+  const url = addressFromEnv('ONLYOFFICE_URL');
+  const secret = process.env.ONLYOFFICE_JWT_SECRET;
+  if (!url && !secret) return null;
+  if (!url || !secret) {
+    throw new Error(
+      `${url ? 'ONLYOFFICE_URL is set and ONLYOFFICE_JWT_SECRET is not' : 'ONLYOFFICE_JWT_SECRET is set and ONLYOFFICE_URL is not'}. Set both to show Office documents, or neither: see apps/api/.env.example.`
+    );
+  }
+  return { url, secret };
 }
 
 /**

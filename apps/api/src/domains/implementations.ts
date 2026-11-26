@@ -1,4 +1,5 @@
 import type { Db } from '@pocketmice/db';
+import type { OnlyOffice } from '../external/office/onlyOffice.ts';
 import type { FileStorage } from '../external/storage/fileStorage.ts';
 import type { Implementation } from '../http/operation.ts';
 import { createApiKey } from './apiKey/createApiKey.ts';
@@ -25,6 +26,7 @@ import { emptyTrash } from './file/emptyTrash.ts';
 import { getFile } from './file/getFile.ts';
 import { getFileByPath } from './file/getFileByPath.ts';
 import { getFileDownloadUrl } from './file/getFileDownloadUrl.ts';
+import { getFileOfficeView } from './file/getFileOfficeView.ts';
 import { getFileSize } from './file/getFileSize.ts';
 import { getFiles } from './file/getFiles.ts';
 import { getFileVersions } from './file/getFileVersions.ts';
@@ -59,6 +61,8 @@ export interface DomainDeps {
   db: Db;
   /** Where the bytes of files are kept */
   storage: FileStorage;
+  /** What shows Office documents. Null on a server that has no document server, and shows none */
+  office: OnlyOffice | null;
   /** The version of this server */
   version: string;
   /** How people sign in to this server (see createAuth in domains/auth/auth.ts) */
@@ -103,6 +107,7 @@ export function domainImplementations(deps: DomainDeps): Implementation[] {
     getFileByPath(deps),
     getFileSize(deps),
     getFileDownloadUrl(deps),
+    getFileOfficeView(deps),
     getMatchingFiles(deps),
     createFolder(deps),
     updateFile(deps),
