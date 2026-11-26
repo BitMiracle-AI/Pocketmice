@@ -19,12 +19,12 @@ import type { Message } from './conversations';
 import { conversationText } from './text';
 
 /**
- * One message of a conversation. Who sent it is a person, and it is shown as theirs: their avatar, their name, and
- * the same bubble whoever they are. One that an agent sent for them says so after the name, with the API key it
- * was sent through: an agent has no face of its own here, since many people have agents and a key's name is
- * whatever its person called it.
- * What the person typed themselves is at the right. What anyone else sent is at the left, and so is what an agent
- * of the person's own sent: the right is what they wrote in the field below.
+ * One message of a conversation. Who sent it is a person, and it is shown as theirs: their avatar and their name,
+ * for the person looking on as for anyone else. One that an agent sent for them says so after the name, with the
+ * API key it was sent through: an agent has no face of its own here, since many people have agents and a key's
+ * name is whatever its person called it.
+ * mine says that the message is the person's own: what they typed, and what an agent sent with a key of theirs.
+ * It is at the right, in the colour of what is theirs; what anyone else sent is at the left.
  * head says that the message begins a run, and is shown with who sent it and when. nameOf names a member that is
  * mentioned. onDelete is there when the person may delete the message.
  * A file the message points at opens beside the conversation, where it is read next to what is said about it.
@@ -56,11 +56,10 @@ export function MessageRow({
 
   return (
     <MessageLine align={mine ? 'end' : 'start'} className={cn('group/row', head ? 'pt-4' : 'pt-1')}>
-      {!mine && (
-        <div className="flex w-8 shrink-0 justify-center pt-5">
-          {head && <PersonAvatar id={user.id} name={user.name} />}
-        </div>
-      )}
+      {/* At the left of what others sent; the line of the person's own is turned round, and has it at the right */}
+      <div className="flex w-8 shrink-0 justify-center pt-5">
+        {head && <PersonAvatar id={user.id} name={user.name} />}
+      </div>
 
       <MessageContent className="gap-1">
         {head && (
@@ -68,20 +67,18 @@ export function MessageRow({
             className="gap-1.5"
             title={apiKey ? conversationText.viaKey(user.name, apiKey.name) : undefined}
           >
-            {!mine && (
-              // The person first and in the ink: where there is no room for both, it is the key that is cut
-              <span className="min-w-0 truncate">
-                <span className="text-foreground">{user.name}</span>
-                {apiKey && (
-                  <>
-                    <span aria-hidden="true" className="px-1.5 text-muted-foreground/50">
-                      ·
-                    </span>
-                    {apiKey.name}
-                  </>
-                )}
-              </span>
-            )}
+            {/* The person first and in the ink: where there is no room for both, it is the key that is cut */}
+            <span className="min-w-0 truncate">
+              <span className="text-foreground">{user.name}</span>
+              {apiKey && (
+                <>
+                  <span aria-hidden="true" className="px-1.5 text-muted-foreground/50">
+                    ·
+                  </span>
+                  {apiKey.name}
+                </>
+              )}
+            </span>
             {time}
           </MessageHeader>
         )}

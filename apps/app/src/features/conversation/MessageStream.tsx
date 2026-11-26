@@ -135,8 +135,8 @@ export function MessageStream({
                 conversationId={conversation.id}
                 message={message}
                 head={head}
-                // What the person typed themselves, and not what an agent sent with a key of theirs
-                mine={message.user.id === user.id && message.apiKey === null}
+                // The person's own: what they typed, and what an agent sent with a key of theirs
+                mine={message.user.id === user.id}
                 nameOf={nameOf}
                 // Whoever sent it, and the owner of the space
                 onDelete={message.user.id === user.id || space.role === 'owner' ? () => setAsking(message) : undefined}
