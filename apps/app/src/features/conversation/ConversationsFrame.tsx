@@ -215,7 +215,8 @@ function ConversationRow({
                 : last.deletedAt !== null
                   ? conversationText.deletedMessage
                   : conversationText.preview(
-                      last.apiKey ? last.apiKey.name : last.user.id === user.id ? conversationText.you : last.user.name,
+                      // The person, also for what an agent sent for them
+                      last.user.id === user.id ? conversationText.you : last.user.name,
                       last.text.slice(0, PREVIEW_LENGTH)
                     )}
             </span>

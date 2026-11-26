@@ -17,8 +17,9 @@
    the ground's own values: a button of the main colour is blue on the tile and white on the frame. A ground is
    entered with one of the three classes at the end of this file; whatever is inside is then drawn for it.
 
-   Colour apart from the blue: violet is an agent (what a key wrote or said) and nothing else, red is what cannot
-   be undone, and a person or a space has one of six colours of its own. Nothing is warm but the mouse.
+   Colour apart from the blue: violet is an API key in the list of a person's keys and nothing else, red is what
+   cannot be undone, and a person or a space has one of six colours of its own. What an agent wrote or said has no
+   colour: it is shown as its person's. Nothing is warm but the mouse.
 
    The app is light, whatever the system is: there is no dark set of these colours and nothing to choose. */
 
@@ -50,8 +51,6 @@
   --color-edge: var(--edge);
   --color-scrim: var(--scrim);
   --color-destructive: var(--destructive);
-  --color-agent-soft-foreground: var(--agent-soft-foreground);
-  --color-agent-soft: var(--agent-soft);
   --color-agent-foreground: var(--agent-foreground);
   --color-agent: var(--agent);
   /* A person or a space by its colour: the colour is the ground and the letters are white, or the other way
@@ -291,8 +290,6 @@
   --accent: #eef3ff;
   --accent-foreground: #162456;
   --destructive: #b81c36;
-  --agent-soft: #ece8ff;
-  --agent-soft-foreground: #4a2fd0;
   /* A line between two parts of a tile; the edge of a tile that lies on another, since nothing has a shadow */
   --border: #e6ebf5;
   --edge: #d3dbee;

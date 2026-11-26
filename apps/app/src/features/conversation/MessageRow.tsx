@@ -2,7 +2,6 @@ import { Delete02Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
-import { KeyMark } from '@/components/KeyMark';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import {
   Attachment,
@@ -20,9 +19,12 @@ import type { Message } from './conversations';
 import { conversationText } from './text';
 
 /**
- * One message of a conversation. What the person typed themselves is at the right; what anyone else sent, and what
- * an agent sent, their own agents too, is at the left, under who sent it: a person by their name, an agent by the
- * API key it sent through and the person it spoke as.
+ * One message of a conversation. Who sent it is a person, and it is shown as theirs: their avatar, their name, and
+ * the same bubble whoever they are. One that an agent sent for them says so after the name, with the API key it
+ * was sent through: an agent has no face of its own here, since many people have agents and a key's name is
+ * whatever its person called it.
+ * What the person typed themselves is at the right. What anyone else sent is at the left, and so is what an agent
+ * of the person's own sent: the right is what they wrote in the field below.
  * head says that the message begins a run, and is shown with who sent it and when. nameOf names a member that is
  * mentioned. onDelete is there when the person may delete the message.
  * A file the message points at opens beside the conversation, where it is read next to what is said about it.
@@ -56,7 +58,7 @@ export function MessageRow({
     <MessageLine align={mine ? 'end' : 'start'} className={cn('group/row', head ? 'pt-4' : 'pt-1')}>
       {!mine && (
         <div className="flex w-8 shrink-0 justify-center pt-5">
-          {head && (apiKey ? <KeyMark /> : <PersonAvatar id={user.id} name={user.name} />)}
+          {head && <PersonAvatar id={user.id} name={user.name} />}
         </div>
       )}
 
@@ -67,16 +69,17 @@ export function MessageRow({
             title={apiKey ? conversationText.viaKey(user.name, apiKey.name) : undefined}
           >
             {!mine && (
+              // The person first and in the ink: where there is no room for both, it is the key that is cut
               <span className="min-w-0 truncate">
+                <span className="text-foreground">{user.name}</span>
                 {apiKey && (
                   <>
-                    <span className="text-foreground">{apiKey.name}</span>
                     <span aria-hidden="true" className="px-1.5 text-muted-foreground/50">
                       ·
                     </span>
+                    {apiKey.name}
                   </>
                 )}
-                <span className={cn(!apiKey && 'text-foreground')}>{user.name}</span>
               </span>
             )}
             {time}
@@ -89,7 +92,7 @@ export function MessageRow({
               <BubbleContent className="text-muted-foreground italic">{conversationText.deletedMessage}</BubbleContent>
             </Bubble>
           ) : (
-            <Bubble variant={mine ? 'default' : apiKey ? 'tinted' : 'muted'} className="max-w-[min(80%,40rem)]">
+            <Bubble variant={mine ? 'default' : 'muted'} className="max-w-[min(80%,40rem)]">
               <BubbleContent className="whitespace-pre-wrap">
                 {message.mentionedUserIds.length > 0 && (
                   <span className={cn('block font-semibold', !mine && 'text-primary')}>

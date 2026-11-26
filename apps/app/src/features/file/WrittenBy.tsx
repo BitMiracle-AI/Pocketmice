@@ -1,12 +1,11 @@
-import { KeyChip } from '@/components/KeyMark';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { DriveFile } from './files';
 import { fileText } from './text';
 
 /**
- * Who wrote a version of a file: a person, or an agent. An agent is named by the API key it wrote through, and the
- * person it wrote as follows: that is the one thing in these lists a plain drive does not have.
+ * Who wrote a version of a file: a person, shown as that person. One that an agent wrote for them says so after
+ * the name, with the API key it wrote through, the way a message does (features/conversation/MessageRow.tsx).
  */
 export function WrittenBy({ version }: { version: NonNullable<DriveFile['version']> }) {
   const { user, apiKey } = version;
@@ -29,9 +28,15 @@ export function WrittenBy({ version }: { version: NonNullable<DriveFile['version
           />
         }
       >
-        {/* The key is a piece of the agent's violet, and the person it wrote as follows in the plain ink */}
-        <KeyChip name={apiKey.name} />
-        <span className="truncate text-muted-foreground">{user.name}</span>
+        <PersonAvatar id={user.id} name={user.name} size="sm" />
+        {/* The person first: where there is no room for both, it is the key that is cut */}
+        <span className="truncate">
+          {user.name}
+          <span aria-hidden="true" className="px-1.5 text-muted-foreground/50">
+            ·
+          </span>
+          <span className="text-muted-foreground">{apiKey.name}</span>
+        </span>
       </TooltipTrigger>
       <TooltipContent className="max-w-72">{fileText.viaKey(user.name, apiKey.name)}</TooltipContent>
     </Tooltip>

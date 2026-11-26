@@ -49,8 +49,7 @@ import { apiKeyText } from './text';
 
 // The person's API keys: what an agent calls the api with. They belong to the person and to no space, so this page
 // is in the settings.
-// A key is known here by the mark it has next to every file it writes (KeyMark). Copying is what a row is for and
-// stays in sight; showing and deleting are in the menu of the row.
+// Copying is what a row is for and stays in sight; showing and deleting are in the menu of the row.
 
 export function KeysPage() {
   const keys = useQuery(apiKeysQuery);

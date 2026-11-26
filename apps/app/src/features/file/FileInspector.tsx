@@ -3,7 +3,6 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { roleCovers } from '@pocketmice/contract/spaceRole';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
-import { KeyMark } from '@/components/KeyMark';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -251,11 +250,7 @@ function Versions({ file }: { file: DriveFile }) {
             return (
               <Item key={version.id} size="xs" variant="muted">
                 <ItemMedia>
-                  {version.apiKey ? (
-                    <KeyMark size="sm" />
-                  ) : (
-                    <PersonAvatar id={version.user.id} name={version.user.name} size="sm" />
-                  )}
+                  <PersonAvatar id={version.user.id} name={version.user.name} size="sm" />
                 </ItemMedia>
                 <ItemContent>
                   {/* How long ago, which the pane has room for; the moment itself is said when it is pointed at */}
@@ -266,8 +261,8 @@ function Versions({ file }: { file: DriveFile }) {
                   <ItemDescription
                     title={version.apiKey ? fileText.viaKey(version.user.name, version.apiKey.name) : undefined}
                   >
-                    {version.apiKey && <>{version.apiKey.name} · </>}
-                    {version.user.name} · {formatSize(version.size)}
+                    {version.user.name} · {version.apiKey && <>{version.apiKey.name} · </>}
+                    {formatSize(version.size)}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
