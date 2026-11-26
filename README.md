@@ -77,6 +77,7 @@ for a message by words.
 ```
 apps/api            the API server (Hono on Node)
 apps/app            the web app (Vite and React): signing in, spaces and their members, files, conversations, the account and API keys
+apps/onlyoffice     the document server that shows Office documents in the web app: an image of ONLYOFFICE Docs, optional
 packages/contract   the definition of every operation: its input, its output, its error codes
 packages/client     the code every caller shares to call the API
 packages/sdk        the TypeScript SDK: the drive, for a program that holds an API key
@@ -259,6 +260,33 @@ docker build -f apps/app/Dockerfile --build-arg VITE_API_URL=https://api.example
 A container takes no configuration. What has to agree with it is in the configuration of the API: `WEB_ORIGINS`
 names the address people open the web app at, or the API refuses what the pages send. The two addresses are under
 one registrable domain, like `app.example.com` and `api.example.com`, or browsers do not send the sign-in cookie.
+
+## Showing Office documents
+
+The web app draws texts, pictures, PDFs, videos and sounds itself. A Word, Excel or PowerPoint file it shows only
+on a server that has a document server beside it: [ONLYOFFICE Docs](https://github.com/ONLYOFFICE/DocumentServer),
+Community Edition, which is somebody else's software under its own licence (AGPL v3). Without one such a file is
+downloaded like any other, and nothing else changes. `apps/onlyoffice/Dockerfile` builds its image, with fonts for
+Chinese, Japanese and Korean and one setting on top of the published one:
+
+```sh
+docker build -f apps/onlyoffice/Dockerfile -t pocketmice-onlyoffice .
+docker run -d -p 11212:80 -e JWT_SECRET=<a long random string> pocketmice-onlyoffice
+```
+
+Then give the API its address as browsers reach it and the same secret (`ONLYOFFICE_URL` and
+`ONLYOFFICE_JWT_SECRET`, see [`apps/api/.env.example`](apps/api/.env.example)). What to know before running one:
+
+- It needs about 5 GB of disk for the image and around 1 GB of memory, and no database or disk of its own.
+- It fetches a document from the bucket itself, at the address a download is given: it has to reach the bucket
+  there. With a bucket on the same machine, started by hand as above, it also has to be allowed to reach private
+  addresses (`-e ALLOW_PRIVATE_IP_ADDRESS=true`), which it refuses as it comes.
+- It opens only what the API signed with the secret, read only, and for a few minutes after it was signed. It is
+  still a server people's documents pass through: as it is set up when it comes, it keeps what it made of one for
+  a day, also after the file was deleted for good; and its script runs in the web app's pages. Whoever runs it is
+  trusted like whoever runs the web app.
+- It does not open every file: as it comes it fetches none over 100 MB, and some old `.doc` files fail to convert.
+  The web app says so, and the file is downloaded.
 
 ## TypeScript SDK
 
