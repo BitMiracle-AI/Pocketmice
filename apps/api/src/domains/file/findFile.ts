@@ -1,9 +1,9 @@
 import { pathOfNames } from '@pocketmice/contract/domains/file';
 import type { DbReader } from '@pocketmice/db';
-import { files } from '@pocketmice/db/schema/file';
+import { files, fileVersions } from '@pocketmice/db/schema/file';
 import { and, eq, inArray, type SQL, sql } from 'drizzle-orm';
 import { ApiError } from '../../http/operation.ts';
-import { type FileVersion, findVersions } from './fileVersion.ts';
+import { type FileVersion, findVersions, selectVersions, toVersion } from './fileVersion.ts';
 
 // Finding a file. A row of files says what the file is called and which folder it is in, and nothing else about
 // where it is. Its path, and whether it is in the trash, are read from the folders it is in, up to the top of the
@@ -131,6 +131,24 @@ export async function liveFile(db: DbReader, spaceId: string, fileId: string): P
     throw new ApiError('NOT_FOUND', `There is no file ${fileId} in space ${spaceId}.`);
   }
   return found;
+}
+
+/**
+ * The content of a file that is to be read: the version with this id, or its content now when the id is null;
+ * and the file it is of, which is in this space and not in the trash.
+ * NOT_FOUND when there is no such file, it is a folder, or it has no such version.
+ */
+export async function contentToRead(
+  db: DbReader,
+  { spaceId, fileId, versionId }: { spaceId: string; fileId: string; versionId: string | null }
+): Promise<{ row: FileRow; version: FileVersion }> {
+  const found = await liveFile(db, spaceId, fileId);
+  if (!found.version) throw new ApiError('NOT_FOUND', `File ${fileId} is a folder: it has no content.`);
+  if (versionId === null || versionId === found.version.id) return { row: found.row, version: found.version };
+
+  const [row] = await selectVersions(db).where(and(eq(fileVersions.fileId, fileId), eq(fileVersions.id, versionId)));
+  if (!row) throw new ApiError('NOT_FOUND', `File ${fileId} has no version ${versionId}.`);
+  return { row: found.row, version: toVersion(row) };
 }
 
 /**
