@@ -34,7 +34,7 @@ async function makeSpace(owner: CurrentUser, name = 'Research notes') {
 
 /** Makes a folder as this person, in the folder parentId or directly in the space, and returns it */
 async function makeFolder(person: CurrentUser, spaceId: string, parentId: string | null, name: string) {
-  const result = await api.as(person)(createFolder, { spaceId, parentId, name });
+  const result = await api.as(person)(createFolder, { spaceId, parentId, name, description: '' });
   assert.ok(result.ok, `createFolder "${name}" should have worked: ${JSON.stringify(result)}`);
   return result.data.file;
 }
@@ -57,11 +57,15 @@ async function makeChain(person: CurrentUser, spaceId: string, parentId: string 
 
 /** Uploads a file of a few bytes into a folder as this person, which must work, and returns its id */
 async function uploadInto(person: CurrentUser, spaceId: string, parentId: string, name: string) {
-  const uploaded = await api.send(person, `${FILE_CONTENT_PATH}?${new URLSearchParams({ spaceId, parentId, name })}`, {
-    method: 'PUT',
-    headers: { 'content-length': '5' },
-    body: 'notes'
-  });
+  const uploaded = await api.send(
+    person,
+    `${FILE_CONTENT_PATH}?${new URLSearchParams({ spaceId, parentId, name, description: '' })}`,
+    {
+      method: 'PUT',
+      headers: { 'content-length': '5' },
+      body: 'notes'
+    }
+  );
   assert.equal(uploaded.status, 200, `the upload should have worked: ${await uploaded.clone().text()}`);
   const { file } = (await uploaded.json()) as { file: { id: string } };
   return file.id;
@@ -78,7 +82,7 @@ test('createFolder makes a folder directly in the space or in a folder, and answ
   const spaceId = await makeSpace(ada);
   const before = Date.now();
 
-  const top = await api.as(ada)(createFolder, { spaceId, parentId: null, name: '  Reports ' });
+  const top = await api.as(ada)(createFolder, { spaceId, parentId: null, name: '  Reports ', description: '' });
   assert.ok(top.ok);
   const inside = await api.as(ada)(createFolder, {
     spaceId,
@@ -143,8 +147,13 @@ test('in one place a name is used once; in another place, or written in another 
   const reports = await makeFolder(ada, spaceId, null, 'Reports');
   await makeFolder(ada, spaceId, reports.id, 'Reports');
 
-  const again = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports' });
-  const insideAgain = await api.as(ada)(createFolder, { spaceId, parentId: reports.id, name: ' Reports ' });
+  const again = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' });
+  const insideAgain = await api.as(ada)(createFolder, {
+    spaceId,
+    parentId: reports.id,
+    name: ' Reports ',
+    description: ''
+  });
 
   assert.equal(!again.ok && again.code, 'CONFLICT');
   assert.equal(!insideAgain.ok && insideAgain.code, 'CONFLICT');
@@ -167,9 +176,9 @@ test('a name written in two ways that look the same is one name: used once, and 
   const fileId = await uploadInto(ada, spaceId, folder.id, `${two}.txt`);
 
   // Written the other way it is the same name, and taken: as a folder, as an upload, as the new name of another
-  const again = await api.as(ada)(createFolder, { spaceId, parentId: null, name: one });
+  const again = await api.as(ada)(createFolder, { spaceId, parentId: null, name: one, description: '' });
   assert.equal(!again.ok && again.code, 'CONFLICT');
-  const query = new URLSearchParams({ spaceId, parentId: folder.id, name: `${one}.txt` });
+  const query = new URLSearchParams({ spaceId, parentId: folder.id, name: `${one}.txt`, description: '' });
   const uploaded = await api.send(ada, `${FILE_CONTENT_PATH}?${query}`, {
     method: 'PUT',
     headers: { 'content-length': '5' },
@@ -205,7 +214,7 @@ test('createFolder into a folder that is not there is NOT_FOUND: no such id, or 
   const elsewhere = await makeFolder(ada, otherSpaceId, null, 'Elsewhere');
 
   for (const parentId of [NOBODY, elsewhere.id]) {
-    const result = await api.as(ada)(createFolder, { spaceId, parentId, name: 'Reports' });
+    const result = await api.as(ada)(createFolder, { spaceId, parentId, name: 'Reports', description: '' });
     assert.equal(!result.ok && result.code, 'NOT_FOUND', parentId);
   }
 
@@ -479,7 +488,7 @@ test('folders nest so deep and no deeper: the last one is made and holds a file,
   assert.ok(deepest);
   assert.equal(deepest.path.split('/').length - 1, FOLDER_DEPTH_MAX);
 
-  const deeper = await api.as(ada)(createFolder, { spaceId, parentId: deepest.id, name: 'One more' });
+  const deeper = await api.as(ada)(createFolder, { spaceId, parentId: deepest.id, name: 'One more', description: '' });
   assert.equal(!deeper.ok && deeper.code, 'CONFLICT');
   const moved = await makeFolder(ada, spaceId, null, 'From the top');
   const into = await api.as(ada)(moveFile, { spaceId, fileId: moved.id, parentId: deepest.id });
@@ -575,7 +584,7 @@ test('a viewer reads and changes nothing; an editor changes', async () => {
     [true, true, true, true]
   );
   const writes = [
-    await viewer(createFolder, { spaceId, parentId: null, name: 'Mine' }),
+    await viewer(createFolder, { spaceId, parentId: null, name: 'Mine', description: '' }),
     await viewer(updateFile, { spaceId, fileId: reports.id, name: 'Mine' }),
     await viewer(moveFile, { spaceId, fileId: reports.id, parentId: null }),
     await viewer(trashFile, { spaceId, fileId: reports.id }),
@@ -588,7 +597,7 @@ test('a viewer reads and changes nothing; an editor changes', async () => {
   assert.deepEqual(await namesIn(ada, spaceId, null), ['Reports']);
 
   const editor = api.as(edsger);
-  const made = await editor(createFolder, { spaceId, parentId: reports.id, name: '2026' });
+  const made = await editor(createFolder, { spaceId, parentId: reports.id, name: '2026', description: '' });
   assert.ok(made.ok);
   const changes = [
     await editor(updateFile, { spaceId, fileId: made.data.file.id, name: '2027' }),
@@ -618,7 +627,7 @@ test('an agent works on files as its person: a read-only key reads, a read-write
   assert.equal((await reader(getFiles, { spaceId, parentId: null })).ok, true);
   assert.equal((await reader(getFileByPath, { spaceId, path: '/Reports' })).ok, true);
   const refused = [
-    await reader(createFolder, { spaceId, parentId: null, name: 'By the agent' }),
+    await reader(createFolder, { spaceId, parentId: null, name: 'By the agent', description: '' }),
     await reader(updateFile, { spaceId, fileId: reports.id, description: 'By the agent' }),
     await reader(moveFile, { spaceId, fileId: reports.id, parentId: null }),
     await reader(trashFile, { spaceId, fileId: reports.id })
@@ -628,7 +637,7 @@ test('an agent works on files as its person: a read-only key reads, a read-write
     refused.map(() => 'FORBIDDEN')
   );
 
-  const made = await writer(createFolder, { spaceId, parentId: reports.id, name: 'By the agent' });
+  const made = await writer(createFolder, { spaceId, parentId: reports.id, name: 'By the agent', description: '' });
   assert.equal(made.ok && made.data.file.path, '/Reports/By the agent');
   const described = await writer(updateFile, { spaceId, fileId: reports.id, description: 'Checked by the agent.' });
   assert.equal(described.ok && described.data.file.description, 'Checked by the agent.');
@@ -652,7 +661,7 @@ test('the files of a space do not exist for someone who is not a member, and sig
       await caller(getFile, { spaceId, fileId: reports.id }),
       await caller(getFileByPath, { spaceId, path: '/Reports' }),
       await caller(getTrashedFiles, { spaceId }),
-      await caller(createFolder, { spaceId, parentId: null, name: 'Mine' }),
+      await caller(createFolder, { spaceId, parentId: null, name: 'Mine', description: '' }),
       await caller(updateFile, { spaceId, fileId: reports.id, name: 'Mine' }),
       await caller(moveFile, { spaceId, fileId: reports.id, parentId: null }),
       await caller(trashFile, { spaceId, fileId: reports.id }),

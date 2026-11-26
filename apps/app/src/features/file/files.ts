@@ -134,7 +134,8 @@ export async function makeFolder(spaceId: string, parentId: string | null, name:
   const checked = fileName.safeParse(name);
   if (!checked.success) return nameProblem(name);
 
-  const result = await call(createFolder, { spaceId, parentId, name: checked.data });
+  // The page asks for a name alone. What the folder is, the person writes afterwards, in its pane
+  const result = await call(createFolder, { spaceId, parentId, name: checked.data, description: '' });
   spaceChanged(spaceId);
   return result.ok ? null : failureText(result.code, { CONFLICT: fileText.nameTaken, NOT_FOUND: fileText.parentGone });
 }

@@ -38,7 +38,7 @@ async function makeSpace(owner: CurrentUser, name = 'Research notes') {
 
 /** Makes a folder as this person and returns it */
 async function makeFolder(person: CurrentUser, spaceId: string, parentId: string | null, name: string): Promise<Made> {
-  const result = await api.as(person)(createFolder, { spaceId, parentId, name });
+  const result = await api.as(person)(createFolder, { spaceId, parentId, name, description: '' });
   assert.ok(result.ok, `createFolder should have worked: ${JSON.stringify(result)}`);
   return result.data.file;
 }
@@ -53,7 +53,7 @@ async function write(
   const query: Record<string, string> =
     'id' in where
       ? { spaceId, fileId: where.id, baseVersionId: where.version?.id ?? NOBODY }
-      : { spaceId, name: where.name, ...(where.parentId && { parentId: where.parentId }) };
+      : { spaceId, name: where.name, description: '', ...(where.parentId && { parentId: where.parentId }) };
   const body = Buffer.from(content);
   const response = await api.send(person, `${FILE_CONTENT_PATH}?${new URLSearchParams(query)}`, {
     method: 'PUT',

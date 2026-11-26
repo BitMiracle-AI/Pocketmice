@@ -43,6 +43,8 @@ export interface NewFile {
   /** Null for directly in the space */
   parentId: string | null;
   name: string;
+  /** What it is, in the words of whoever makes it. Empty for none */
+  description: string;
 }
 
 /** Which file gets a new version, and which version that replaces */
@@ -186,9 +188,9 @@ export async function createFileRow(db: Db, target: NewFile, stored: Stored, wri
   await unlessNameTaken(target.name, () =>
     db.execute(sql`
       with new_file as (
-        insert into ${files} (id, space_id, parent_id, name, kind, version_id, user_id)
-        values (${fileId}, ${target.spaceId}, ${target.parentId}, ${target.name}, 'file', ${stored.versionId},
-                ${writer.userId})
+        insert into ${files} (id, space_id, parent_id, name, kind, description, version_id, user_id)
+        values (${fileId}, ${target.spaceId}, ${target.parentId}, ${target.name}, 'file', ${target.description},
+                ${stored.versionId}, ${writer.userId})
       )
       insert into ${fileVersions} (id, file_id, space_id, size, sha256, user_id, api_key_id)
       values (${stored.versionId}, ${fileId}, ${target.spaceId}, ${stored.size}, ${stored.sha256}, ${writer.userId},

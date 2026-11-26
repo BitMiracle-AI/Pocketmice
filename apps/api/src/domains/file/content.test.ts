@@ -12,6 +12,7 @@ import {
   getFileDownloadUrl,
   getFiles,
   getFileVersions,
+  getMatchingFiles,
   MAX_FILE_BYTES,
   restoreFileVersion,
   trashFile,
@@ -37,6 +38,7 @@ interface Uploaded {
   parentId: string | null;
   name: string;
   kind: string;
+  description: string;
   path: string;
   version: {
     id: string;
@@ -58,7 +60,7 @@ async function makeSpace(owner: CurrentUser, name = 'Research notes') {
 
 /** Makes a folder as this person and returns its id */
 async function makeFolder(person: CurrentUser, spaceId: string, parentId: string | null, name: string) {
-  const result = await api.as(person)(createFolder, { spaceId, parentId, name });
+  const result = await api.as(person)(createFolder, { spaceId, parentId, name, description: '' });
   assert.ok(result.ok, `createFolder should have worked: ${JSON.stringify(result)}`);
   return result.data.file.id;
 }
@@ -116,7 +118,7 @@ test('an upload makes a file with its content as the first version, and a downlo
   const reports = await makeFolder(ada, spaceId, null, 'Reports');
   const content = randomBytes(300_000);
 
-  const file = await upload(ada, { spaceId, parentId: reports, name: ' summary.bin ' }, content);
+  const file = await upload(ada, { spaceId, parentId: reports, name: ' summary.bin ', description: '' }, content);
 
   assert.deepEqual(
     [file.parentId, file.name, file.kind, file.path, file.version.size, file.version.sha256],
@@ -140,11 +142,46 @@ test('an upload makes a file with its content as the first version, and a downlo
   assert.deepEqual(api.storedBytes(file.version.id), content);
 });
 
+test('an upload says what the new file is: its description is kept, the file is found by it, and left out the upload is refused', async () => {
+  const ada = await api.addPerson('Ada');
+  const spaceId = await makeSpace(ada);
+  // What a name does not say, in a script that takes several bytes a character and with what a query reads as its
+  // own: it comes back as it was written, less the spaces around it
+  const description = 'Quarterly revenue by region, 2026 Q3 & Q4 = the board’s figures (财务导出)';
+
+  const file = await upload(ada, { spaceId, name: 'export-0412.bin', description: ` ${description} ` }, 'x');
+
+  assert.equal(file.description, description);
+  // Found by its words at once, with no second call: none of them is in the name
+  for (const query of ['revenue region', '财务导出', 'BOARD q4']) {
+    const found = await api.as(ada)(getMatchingFiles, { spaceId, folderId: null, query });
+    assert.deepEqual(found.ok && found.data.files.map(({ id }) => id), [file.id], query);
+  }
+
+  // Said to be none, the file is made without one
+  const bare = await upload(ada, { spaceId, name: 'bare.bin', description: '' }, 'x');
+  assert.equal(bare.description, '');
+
+  // Left out, nothing is made and no byte is stored, and the caller is told what to write
+  const before = api.storedObjects();
+  const leftOut = await put(ada, { spaceId, name: 'unsaid.bin' }, 'x');
+  const body = (await leftOut.json()) as { error: { code: string; message: string } };
+  assert.deepEqual([leftOut.status, body.error.code], [400, 'INVALID_INPUT']);
+  assert.match(body.error.message, /^description: It was left out\. Say what this is/);
+  assert.match(body.error.message, /send it empty/);
+  assert.equal(api.storedObjects(), before);
+  assert.equal((await api.as(ada)(getFileByPath, { spaceId, path: '/unsaid.bin' })).ok, false);
+
+  // One that is too long is refused the same way, for its length
+  const tooLong = await put(ada, { spaceId, name: 'long.bin', description: 'a'.repeat(1025) }, 'x');
+  assert.deepEqual(await failure(tooLong), [400, 'INVALID_INPUT']);
+});
+
 test('an upload without parentId goes directly into the space, and a file of no bytes is a file', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
 
-  const file = await upload(ada, { spaceId, name: 'empty.txt' }, '');
+  const file = await upload(ada, { spaceId, name: 'empty.txt', description: '' }, '');
 
   assert.deepEqual([file.parentId, file.path, file.version.size], [null, '/empty.txt', 0]);
   assert.equal(file.version.sha256, sha256(Buffer.alloc(0)));
@@ -157,7 +194,7 @@ test('an upload without parentId goes directly into the space, and a file of no 
 test('writing over a file adds a version in place of the one named; the versions before it stay and can be downloaded', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const first = await upload(ada, { spaceId, name: 'notes.md' }, 'one');
+  const first = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'one');
 
   const response = await put(ada, { spaceId, fileId: first.id, baseVersionId: first.version.id }, 'two, longer');
   const second = ((await response.json()) as { file: Uploaded }).file;
@@ -182,7 +219,7 @@ test('writing over a version that is no longer the current one is CONFLICT: nobo
   const grace = await api.addPerson('Grace');
   const spaceId = await makeSpace(ada);
   await api.db.insert(spaceMembers).values({ spaceId, userId: grace.id, role: 'editor' });
-  const first = await upload(ada, { spaceId, name: 'notes.md' }, 'the original');
+  const first = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'the original');
   const base = { spaceId, fileId: first.id, baseVersionId: first.version.id };
   // Both read the same version. Grace writes first
   assert.equal((await put(grace, base, 'what Grace wrote')).status, 200);
@@ -205,7 +242,7 @@ test('writing over a version that is no longer the current one is CONFLICT: nobo
 test('of two writes over the same version sent at the same moment, exactly one is taken', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const first = await upload(ada, { spaceId, name: 'notes.md' }, 'the original');
+  const first = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'the original');
   const base = { spaceId, fileId: first.id, baseVersionId: first.version.id };
   const before = api.storedObjects();
 
@@ -235,7 +272,7 @@ async function outcomes(writes: Promise<unknown>[]) {
 test('when several writers have all passed the check and reach the database together, the database takes one: a new version', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const first = await upload(ada, { spaceId, name: 'notes.md' }, 'the original');
+  const first = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'the original');
   const target = { spaceId, fileId: first.id, baseVersionId: first.version.id };
   const writer = { userId: ada.id, apiKeyId: null };
   // The bytes are stored beforehand, so that nothing spaces the writers out: they get to the row at the same time,
@@ -251,7 +288,7 @@ test('when several writers have all passed the check and reach the database toge
 test('when several writers reach the database together with the same new name, the database takes one: a new file', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const target = { spaceId, parentId: null, name: 'same.md' };
+  const target = { spaceId, parentId: null, name: 'same.md', description: '' };
   const writer = { userId: ada.id, apiKeyId: null };
   const contents = await Promise.all(['a', 'b', 'c', 'd', 'e'].map(stored));
 
@@ -265,16 +302,23 @@ test('an upload under a name that is taken is CONFLICT, refused before its bytes
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
   const reports = await makeFolder(ada, spaceId, null, 'Reports');
-  await upload(ada, { spaceId, name: 'notes.md' }, 'the original');
+  await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'the original');
   const before = api.storedObjects();
 
   for (const name of ['notes.md', 'Reports']) {
-    assert.deepEqual(await failure(await put(ada, { spaceId, name }, 'another')), [409, 'CONFLICT'], name);
+    assert.deepEqual(
+      await failure(await put(ada, { spaceId, name, description: '' }, 'another')),
+      [409, 'CONFLICT'],
+      name
+    );
   }
 
   assert.equal(api.storedObjects(), before);
   // The same name in another folder is another name
-  assert.equal((await put(ada, { spaceId, parentId: reports, name: 'notes.md' }, 'another')).status, 200);
+  assert.equal(
+    (await put(ada, { spaceId, parentId: reports, name: 'notes.md', description: '' }, 'another')).status,
+    200
+  );
 });
 
 test('of two uploads under the same name sent at the same moment, one makes the file and the other leaves no bytes', async () => {
@@ -283,7 +327,7 @@ test('of two uploads under the same name sent at the same moment, one makes the 
   const before = api.storedObjects();
 
   const answers = await Promise.all(
-    ['a', 'b', 'c', 'd'].map((content) => put(ada, { spaceId, name: 'same.md' }, content))
+    ['a', 'b', 'c', 'd'].map((content) => put(ada, { spaceId, name: 'same.md', description: '' }, content))
   );
 
   assert.deepEqual(answers.map((answer) => answer.status).sort(), [200, 409, 409, 409]);
@@ -297,14 +341,14 @@ test('an upload that names a place or a file that is not there is NOT_FOUND, and
   const spaceId = await makeSpace(ada);
   const otherSpaceId = await makeSpace(ada, 'Reports');
   const reports = await makeFolder(ada, spaceId, null, 'Reports');
-  const elsewhere = await upload(ada, { spaceId: otherSpaceId, name: 'elsewhere.md' }, 'x');
-  const trashed = await upload(ada, { spaceId, name: 'trashed.md' }, 'x');
+  const elsewhere = await upload(ada, { spaceId: otherSpaceId, name: 'elsewhere.md', description: '' }, 'x');
+  const trashed = await upload(ada, { spaceId, name: 'trashed.md', description: '' }, 'x');
   await api.as(ada)(trashFile, { spaceId, fileId: trashed.id });
   const before = api.storedObjects();
 
   for (const [query, expected] of [
-    [{ spaceId, parentId: NOBODY, name: 'a.md' }, [404, 'NOT_FOUND']],
-    [{ spaceId, parentId: elsewhere.id, name: 'a.md' }, [404, 'NOT_FOUND']],
+    [{ spaceId, parentId: NOBODY, name: 'a.md', description: '' }, [404, 'NOT_FOUND']],
+    [{ spaceId, parentId: elsewhere.id, name: 'a.md', description: '' }, [404, 'NOT_FOUND']],
     [{ spaceId, fileId: NOBODY, baseVersionId: NOBODY }, [404, 'NOT_FOUND']],
     [{ spaceId, fileId: elsewhere.id, baseVersionId: elsewhere.version.id }, [404, 'NOT_FOUND']],
     [{ spaceId, fileId: trashed.id, baseVersionId: trashed.version.id }, [404, 'NOT_FOUND']],
@@ -319,29 +363,37 @@ test('an upload that names a place or a file that is not there is NOT_FOUND, and
 test('an upload whose query or headers do not say what is needed is INVALID_INPUT, and one too large INPUT_TOO_LARGE', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const file = await upload(ada, { spaceId, name: 'notes.md' }, 'x');
+  const file = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'x');
   const before = api.storedObjects();
 
   for (const query of [
-    { name: 'a.md' },
-    { spaceId },
-    { spaceId, name: 'a/b' },
-    { spaceId, name: 'a.md', parentId: 'not-an-id' },
+    { name: 'a.md', description: '' },
+    { spaceId, description: '' },
+    // What a new file is has to be said, if only as an empty text
+    { spaceId, name: 'a.md' },
+    { spaceId, name: 'a/b', description: '' },
+    { spaceId, name: 'a.md', description: '', parentId: 'not-an-id' },
     // A parameter that is not known is refused, not dropped: the file would land where the caller did not mean
-    { spaceId, name: 'a.md', parentid: NOBODY },
+    { spaceId, name: 'a.md', description: '', parentid: NOBODY },
     // Writing over a file without saying which version is replaced
     { spaceId, fileId: file.id }
   ]) {
     assert.deepEqual(await failure(await put(ada, query as never, 'x')), [400, 'INVALID_INPUT'], JSON.stringify(query));
   }
-  const chunked = await put(ada, { spaceId, name: 'a.md' }, 'x', { 'transfer-encoding': 'chunked' });
+  const chunked = await put(ada, { spaceId, name: 'a.md', description: '' }, 'x', { 'transfer-encoding': 'chunked' });
   assert.deepEqual(await failure(chunked), [400, 'INVALID_INPUT']);
-  const noLength = await api.send(ada, `${FILE_CONTENT_PATH}?${new URLSearchParams({ spaceId, name: 'a.md' })}`, {
-    method: 'PUT',
-    body: 'x'
-  });
+  const noLength = await api.send(
+    ada,
+    `${FILE_CONTENT_PATH}?${new URLSearchParams({ spaceId, name: 'a.md', description: '' })}`,
+    {
+      method: 'PUT',
+      body: 'x'
+    }
+  );
   assert.deepEqual(await failure(noLength), [400, 'INVALID_INPUT']);
-  const tooLarge = await put(ada, { spaceId, name: 'a.md' }, 'x', { 'content-length': String(MAX_FILE_BYTES + 1) });
+  const tooLarge = await put(ada, { spaceId, name: 'a.md', description: '' }, 'x', {
+    'content-length': String(MAX_FILE_BYTES + 1)
+  });
   assert.deepEqual(await failure(tooLarge), [413, 'INPUT_TOO_LARGE']);
 
   assert.equal(api.storedObjects(), before);
@@ -353,9 +405,9 @@ test('who may upload, and who may download, is decided as for an operation: the 
   const stranger = await api.addPerson('Edsger');
   const spaceId = await makeSpace(ada);
   await api.db.insert(spaceMembers).values({ spaceId, userId: grace.id, role: 'viewer' });
-  const file = await upload(ada, { spaceId, name: 'notes.md' }, 'the original');
+  const file = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'the original');
   const reader = { key: (await makeKey(ada, 'read')).key };
-  const newFile = { spaceId, name: 'theirs.md' };
+  const newFile = { spaceId, name: 'theirs.md', description: '' };
   const over = { spaceId, fileId: file.id, baseVersionId: file.version.id };
   const read = { spaceId, fileId: file.id };
   const before = api.storedObjects();
@@ -389,7 +441,7 @@ test('what an agent writes belongs to its person, and every version records the 
 
   // The three ways a version comes to be, each through the key: a new file, a write over it, an old version
   // brought back. In between, Ada writes one herself
-  const made = await upload(agent, { spaceId, name: 'draft.md' }, 'written by the agent');
+  const made = await upload(agent, { spaceId, name: 'draft.md', description: '' }, 'written by the agent');
   const byAda = await put(ada, { spaceId, fileId: made.id, baseVersionId: made.version.id }, 'revised by Ada');
   assert.equal(byAda.status, 200);
   const second = ((await byAda.json()) as { file: Uploaded }).file;
@@ -425,7 +477,7 @@ test('getFileVersions lists the versions of a file, the latest first, a page at 
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
   const reports = await makeFolder(ada, spaceId, null, 'Reports');
-  let file = await upload(ada, { spaceId, name: 'notes.md' }, 'version 1');
+  let file = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'version 1');
   const ids = [file.version.id];
   for (const content of ['version 2', 'version 3', 'version 4', 'version 5']) {
     const response = await put(ada, { spaceId, fileId: file.id, baseVersionId: file.version.id }, content);
@@ -472,7 +524,7 @@ test('restoreFileVersion brings an old version back as a new one with bytes of i
   const grace = await api.addPerson('Grace');
   const spaceId = await makeSpace(ada);
   await api.db.insert(spaceMembers).values({ spaceId, userId: grace.id, role: 'editor' });
-  const first = await upload(ada, { spaceId, name: 'notes.md' }, 'the good version');
+  const first = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'the good version');
   const response = await put(ada, { spaceId, fileId: first.id, baseVersionId: first.version.id }, 'ruined');
   const second = ((await response.json()) as { file: Uploaded }).file;
   const before = api.storedObjects();
@@ -505,7 +557,7 @@ test('restoreFileVersion is a write: a viewer and a read-only key are refused, a
   const grace = await api.addPerson('Grace');
   const spaceId = await makeSpace(ada);
   await api.db.insert(spaceMembers).values({ spaceId, userId: grace.id, role: 'viewer' });
-  const first = await upload(ada, { spaceId, name: 'notes.md' }, 'the good version');
+  const first = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'the good version');
   const response = await put(ada, { spaceId, fileId: first.id, baseVersionId: first.version.id }, 'ruined');
   const second = ((await response.json()) as { file: Uploaded }).file;
   const reader = await makeKey(ada, 'read');
@@ -528,8 +580,8 @@ test('restoreFileVersion is a write: a viewer and a read-only key are refused, a
 test('restoreFileVersion is refused over a version the caller has not seen, and changes nothing when asked for the current one', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const first = await upload(ada, { spaceId, name: 'notes.md' }, 'one');
-  const other = await upload(ada, { spaceId, name: 'other.md' }, 'other');
+  const first = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'one');
+  const other = await upload(ada, { spaceId, name: 'other.md', description: '' }, 'other');
   const response = await put(ada, { spaceId, fileId: first.id, baseVersionId: first.version.id }, 'two');
   const second = ((await response.json()) as { file: Uploaded }).file;
   const before = api.storedObjects();
@@ -591,7 +643,7 @@ test('a storage that fails is the server failing, before its first byte or half 
 test('when the rows are written and the database is not heard to say so, the upload fails and the version keeps its bytes', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const file = await upload(ada, { spaceId, name: 'notes.md' }, 'one');
+  const file = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'one');
   // The database the api was built on: for the length of this test a transaction does its work, and then fails
   const { db } = api;
   const transaction = db.transaction.bind(db);
@@ -619,7 +671,7 @@ test('when the rows are written and the database is not heard to say so, the upl
 test('renaming and moving a file leave its content alone, and it is found again by its new path', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const file = await upload(ada, { spaceId, name: 'draft.md' }, 'the content');
+  const file = await upload(ada, { spaceId, name: 'draft.md', description: '' }, 'the content');
 
   const renamed = await api.as(ada)(updateFile, { spaceId, fileId: file.id, name: 'final.md', description: 'Sent.' });
 
@@ -643,12 +695,16 @@ test('an upload that breaks off is refused, and leaves neither a file nor bytes'
     throw new Error('the connection went away');
   }
 
-  const response = await api.send(ada, `${FILE_CONTENT_PATH}?${new URLSearchParams({ spaceId, name: 'half.bin' })}`, {
-    method: 'PUT',
-    headers: { 'content-length': '500000' },
-    body: Readable.toWeb(Readable.from(breaking())) as ReadableStream,
-    duplex: 'half'
-  } as RequestInit);
+  const response = await api.send(
+    ada,
+    `${FILE_CONTENT_PATH}?${new URLSearchParams({ spaceId, name: 'half.bin', description: '' })}`,
+    {
+      method: 'PUT',
+      headers: { 'content-length': '500000' },
+      body: Readable.toWeb(Readable.from(breaking())) as ReadableStream,
+      duplex: 'half'
+    } as RequestInit
+  );
 
   assert.deepEqual(await failure(response), [400, 'INVALID_INPUT']);
   const listed = await api.as(ada)(getFiles, { spaceId, parentId: null });

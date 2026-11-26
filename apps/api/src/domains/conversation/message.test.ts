@@ -344,11 +344,15 @@ test('a message mentions members of its conversation, each once; whoever is not 
 /** Uploads a small file as this person, and returns its id */
 async function upload(person: CurrentUser, spaceId: string, parentId: string, name: string) {
   const body = Buffer.from('Ship on Friday.');
-  const response = await api.send(person, `${FILE_CONTENT_PATH}?${new URLSearchParams({ spaceId, parentId, name })}`, {
-    method: 'PUT',
-    headers: { 'content-length': String(body.length) },
-    body
-  });
+  const response = await api.send(
+    person,
+    `${FILE_CONTENT_PATH}?${new URLSearchParams({ spaceId, parentId, name, description: '' })}`,
+    {
+      method: 'PUT',
+      headers: { 'content-length': String(body.length) },
+      body
+    }
+  );
   const answer = (await response.json()) as { file: { id: string } };
   assert.equal(response.status, 200, `the upload should have worked: ${JSON.stringify(answer)}`);
   return answer.file.id;
@@ -356,7 +360,7 @@ async function upload(person: CurrentUser, spaceId: string, parentId: string, na
 
 test('a message points at files and folders of the space, and tells each as it is now: gone while it is in the trash, back when it is restored, gone when it is deleted for good', async () => {
   const { ada, grace, linus, spaceId, place } = await setting();
-  const folder = await api.as(grace)(createFolder, { spaceId, parentId: null, name: 'Reports' });
+  const folder = await api.as(grace)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' });
   assert.ok(folder.ok);
   const folderId = folder.data.file.id;
   const fileId = await upload(grace, spaceId, folderId, 'plan.md');
@@ -408,13 +412,14 @@ test('a message points only at what is in the space when it is sent: not at a fi
   const foreign = await api.as(grace)(createFolder, {
     spaceId: elsewhere.data.space.id,
     parentId: null,
-    name: 'Diary'
+    name: 'Diary',
+    description: ''
   });
   assert.ok(foreign.ok);
-  const trashed = await api.as(grace)(createFolder, { spaceId, parentId: null, name: 'Old' });
+  const trashed = await api.as(grace)(createFolder, { spaceId, parentId: null, name: 'Old', description: '' });
   assert.ok(trashed.ok);
   assert.equal((await api.as(grace)(trashFile, { spaceId, fileId: trashed.data.file.id })).ok, true);
-  const kept = await api.as(grace)(createFolder, { spaceId, parentId: null, name: 'Reports' });
+  const kept = await api.as(grace)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' });
   assert.ok(kept.ok);
   const keptId = kept.data.file.id;
   const notThere: string[] = [foreign.data.file.id, trashed.data.file.id, NOBODY];
@@ -435,7 +440,7 @@ test('a message points only at what is in the space when it is sent: not at a fi
 
 test('a deleted message no longer says whom it mentioned or what it pointed at', async () => {
   const { grace, linus, spaceId, place } = await setting();
-  const folder = await api.as(grace)(createFolder, { spaceId, parentId: null, name: 'Reports' });
+  const folder = await api.as(grace)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' });
   assert.ok(folder.ok);
   await api.as(grace)(createMessage, {
     ...place,

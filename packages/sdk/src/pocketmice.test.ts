@@ -141,7 +141,11 @@ test('the types refuse an input the contract does not take, and what only the pe
   // @ts-expect-error a field that is misspelt is refused where it is written
   await drive.getFile({ spaceId: SPACE, fileID: FILE });
   // @ts-expect-error for an upload too, directly in the space is said, not left out
-  await drive.uploadFile({ spaceId: SPACE, name: 'a.md', content: '' });
+  await drive.uploadFile({ spaceId: SPACE, name: 'a.md', description: '', content: '' });
+  // @ts-expect-error what a new file is has to be said, if only as an empty text
+  await drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'a.md', content: '' });
+  // @ts-expect-error and so for a new folder
+  await drive.createFolder({ spaceId: SPACE, parentId: null, name: 'Reports' });
 
   // @ts-expect-error making a key is for the person
   assert.equal(drive.createApiKey, undefined);
@@ -174,7 +178,7 @@ test('a server that is not reached is UNREACHABLE, and what fetch threw is the c
 
   for (const call of [
     drive.getSpaces(),
-    drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'a.md', content: 'a' }),
+    drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'a.md', description: '', content: 'a' }),
     drive.downloadFile({ spaceId: SPACE, fileId: FILE })
   ]) {
     const error = await thrownBy(call);
@@ -237,7 +241,7 @@ test('a redirect is not followed: the call fails with the status the server answ
 
   for (const call of [
     drive.getSpaces(),
-    drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'a.md', content: 'a' }),
+    drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'a.md', description: '', content: 'a' }),
     drive.downloadFile({ spaceId: SPACE, fileId: FILE })
   ]) {
     const error = await thrownBy(call);
@@ -295,16 +299,22 @@ test('uploadFile is a PUT of the content to the address of the content, as the q
   // A name with what a query gives a meaning of its own, and with another script
   const name = 'Q3 报告 & notes = a+b.md';
 
-  const inFolder = await drive.uploadFile({ spaceId: SPACE, parentId: FOLDER, name, content });
-  await drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'top.md', content: 'text' });
+  const description = 'Figures of Q3 & the notes, 第三季度';
+  const inFolder = await drive.uploadFile({ spaceId: SPACE, parentId: FOLDER, name, description, content });
+  await drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'top.md', description: '', content: 'text' });
 
   assert.deepEqual(inFolder, { file: { id: FILE } });
   assert.deepEqual(
     sent.map(({ url }) => addressOf(url)),
     [
-      { origin: SERVER, pathname: '/api/fileContent', query: { spaceId: SPACE, parentId: FOLDER, name } },
-      // Directly in the space is null for the method, and left out of the query
-      { origin: SERVER, pathname: '/api/fileContent', query: { spaceId: SPACE, name: 'top.md' } }
+      {
+        origin: SERVER,
+        pathname: '/api/fileContent',
+        query: { spaceId: SPACE, parentId: FOLDER, name, description }
+      },
+      // Directly in the space is null for the method, and left out of the query. No description is said for the
+      // method as an empty text, and is written into the query as one
+      { origin: SERVER, pathname: '/api/fileContent', query: { spaceId: SPACE, name: 'top.md', description: '' } }
     ]
   );
   // The content is handed to fetch as a Blob, which is what sends it with its length; and nothing but the key is
@@ -324,7 +334,7 @@ test('content is handed to fetch in pieces of 64 KB, whatever it came as: none i
   const text = 'é'.repeat(75_000);
 
   for (const content of [bytes, text, new Blob([bytes])]) {
-    await drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'large.bin', content });
+    await drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'large.bin', description: '', content });
   }
 
   const expected = [Buffer.from(bytes), Buffer.from(text), Buffer.from(bytes)];
@@ -343,7 +353,7 @@ test('content is handed to fetch in pieces of 64 KB, whatever it came as: none i
 
 test('content of no bytes is handed to fetch as empty text, and a Blob whose pieces do not add up to it as it came', async () => {
   const { drive, sent } = setup(async () => json(200, { file: { id: FILE } }));
-  const upload = { spaceId: SPACE, parentId: null, name: 'a.bin' };
+  const upload = { spaceId: SPACE, parentId: null, name: 'a.bin', description: '' };
 
   // Deno sends a Blob of no bytes without a length, and the server takes no upload without one
   for (const content of ['', new Uint8Array(0), new Blob([])]) await drive.uploadFile({ ...upload, content });
@@ -376,7 +386,9 @@ test('a Blob of no bytes that cannot be read fails the upload, and nothing is se
   }
   const content = new NotThereInBun([]);
 
-  const error = await thrownBy(drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'a.bin', content }));
+  const error = await thrownBy(
+    drive.uploadFile({ spaceId: SPACE, parentId: null, name: 'a.bin', description: '', content })
+  );
 
   assert.equal(error.code, 'UNEXPECTED');
   assert.equal(error.message, 'The content uploadFile was given could not be read.');
@@ -387,7 +399,7 @@ test('a Blob of no bytes that cannot be read fails the upload, and nothing is se
 
 test('what is not content is refused, and nothing is sent: a stream would be stored as the text of its name', async () => {
   const { drive, sent } = setup(async () => json(200, { file: { id: FILE } }));
-  const upload = { spaceId: SPACE, parentId: null, name: 'a.md' };
+  const upload = { spaceId: SPACE, parentId: null, name: 'a.md', description: '' };
 
   // What a caller without types may hand over. A stream is refused by the types too: it does not say how long it is
   const notContent = [new ReadableStream(), Readable.from(['a']), { text: 'a' }, [97], 42, null, undefined];
@@ -483,7 +495,9 @@ test('a request to the content that the server refuses throws its code, like a m
   assert.equal(stale.message, 'Somebody wrote to the file since.');
   assert.equal(stale.operation, 'uploadFileVersion');
 
-  const noFolder = await thrownBy(drive.uploadFile({ spaceId: SPACE, parentId: FOLDER, name: 'a.md', content: 'a' }));
+  const noFolder = await thrownBy(
+    drive.uploadFile({ spaceId: SPACE, parentId: FOLDER, name: 'a.md', description: '', content: 'a' })
+  );
   assert.deepEqual([noFolder.code, noFolder.operation], ['NOT_FOUND', 'uploadFile']);
 
   // What was answered is the error, and it is thrown: it is never handed over as the content of the file
@@ -492,7 +506,7 @@ test('a request to the content that the server refuses throws its code, like a m
 });
 
 test('an answer from the content that is not what was agreed is BAD_RESPONSE', async () => {
-  const upload = { spaceId: SPACE, parentId: null, name: 'a.md', content: 'a' };
+  const upload = { spaceId: SPACE, parentId: null, name: 'a.md', description: '', content: 'a' };
 
   // A proxy's own page
   const proxy = setup(async () => new Response('<html>Bad Gateway</html>', { status: 502 }));

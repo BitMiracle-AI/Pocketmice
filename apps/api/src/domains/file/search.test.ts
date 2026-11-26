@@ -62,7 +62,7 @@ async function put(person: CurrentUser, query: Record<string, string>, content: 
 
 /** Uploads a file as this person, into the folder parentId or directly into the space, and returns it */
 function makeFile(person: CurrentUser, spaceId: string, parentId: string | null, name: string, content = 'x') {
-  return put(person, { spaceId, name, ...(parentId !== null && { parentId }) }, content);
+  return put(person, { spaceId, name, description: '', ...(parentId !== null && { parentId }) }, content);
 }
 
 /** Puts a file in the trash as this person */

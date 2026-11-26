@@ -28,6 +28,7 @@ const api = useTestApi();
 interface Written {
   id: string;
   name: string;
+  description: string;
   path: string;
   version: { id: string; size: number; apiKey: { id: string; name: string } | null };
 }
@@ -93,7 +94,7 @@ async function uploadBytes(
   name: string,
   bytes: Buffer<ArrayBuffer>
 ): Promise<Written> {
-  const response = await api.send(person, fileContentPath({ spaceId, name }), {
+  const response = await api.send(person, fileContentPath({ spaceId, name, description: '' }), {
     method: 'PUT',
     headers: { 'content-length': String(bytes.length) },
     body: bytes
@@ -139,7 +140,13 @@ test('every tool takes the fields it names and no other: a cursor passed back un
     assert.equal(inputSchema.additionalProperties, false, `${name} should say that it takes no other field`);
   }
 
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'notes.md', content: 'A note.' });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'notes.md',
+    description: '',
+    content: 'A note.'
+  });
   // Passed over, this would read the content from its start again, for as long as the agent went on asking
   const called = await callTool(client, 'getFileContent', {
     spaceId,
@@ -153,7 +160,7 @@ test('every tool takes the fields it names and no other: a cursor passed back un
 
 test('an agent finds its way with the tools of the operations: the space, a folder, the file in it', async () => {
   const { ada, spaceId, client } = await setup();
-  const folder = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports' });
+  const folder = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' });
   assert.ok(folder.ok);
 
   const spaces = await callTool(client, 'getSpaces', {});
@@ -165,6 +172,7 @@ test('an agent finds its way with the tools of the operations: the space, a fold
     spaceId,
     parentId: folder.data.file.id,
     name: 'summary.md',
+    description: '',
     content: '# Summary\n'
   });
   assert.equal(file.path, '/Reports/summary.md');
@@ -173,11 +181,66 @@ test('an agent finds its way with the tools of the operations: the space, a fold
   assert.equal(found.id, file.id);
 });
 
+test('making a file or a folder is where an agent says what it is: the tools ask for it, keep it, and say what to write', async () => {
+  const { spaceId, client } = await setup();
+  const { tools } = await client.listTools();
+
+  // The two tools that make something ask for a description and say, where a model reads it, what to write there
+  for (const name of ['createFile', 'createFolder']) {
+    const tool = tools.find((listed) => listed.name === name);
+    assert.ok((tool?.inputSchema.required ?? []).includes('description'), `${name} should ask for a description`);
+    assert.match(tool?.description ?? '', /the words in it are the words this is found by/, name);
+    assert.match(tool?.description ?? '', /It has to be there/, name);
+  }
+  // Changing one does not ask for it, and says the same of it
+  const update = tools.find(({ name }) => name === 'updateFile');
+  assert.equal((update?.inputSchema.required ?? []).includes('description'), false);
+  assert.match(update?.description ?? '', /the words in it are the words this is found by/);
+  assert.doesNotMatch(update?.description ?? '', /It has to be there/);
+
+  const description = 'Minutes of the board meeting of March 2026: budget, hiring, the Lisbon office';
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'minutes-03.md',
+    description,
+    content: '# Minutes\n'
+  });
+  assert.equal(file.description, description);
+  // Found by words that are in the description alone, with the tool an agent looks with
+  const looked = await callTool(client, 'getMatchingFiles', { spaceId, folderId: null, query: 'lisbon hiring' });
+  assert.deepEqual(
+    (JSON.parse(looked.texts[0] ?? '') as { files: { id: string }[] }).files.map(({ id }) => id),
+    [file.id]
+  );
+
+  // Left out, the tool is refused and told what to write, and nothing is made
+  for (const [name, input] of [
+    ['createFile', { spaceId, parentId: null, name: 'unsaid.md', content: 'x' }],
+    ['createFolder', { spaceId, parentId: null, name: 'Unsaid' }]
+  ] as const) {
+    const called = await callTool(client, name, input);
+    assert.equal(called.isError, true, name);
+    assert.match(called.texts.join(' '), /description: It was left out\. Say what this is/, name);
+  }
+  const top = await callTool(client, 'getFiles', { spaceId, parentId: null });
+  assert.deepEqual(
+    (JSON.parse(top.texts[0] ?? '') as { files: { name: string }[] }).files.map(({ name }) => name),
+    ['minutes-03.md']
+  );
+});
+
 test('a text written with createFile is the content of a new file, written through the key, and reads back as it was', async () => {
   const { ada, spaceId, key, client } = await setup();
   const text = 'Line one\n第二行\n"quoted" and \\ and \t tab, and 🐭\n';
 
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'notes.txt', content: text });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'notes.txt',
+    description: '',
+    content: text
+  });
 
   assert.equal(file.name, 'notes.txt');
   assert.equal(file.version.size, Buffer.byteLength(text));
@@ -196,9 +259,15 @@ test('a text written with createFile is the content of a new file, written throu
 
 test('createFile is refused as an upload is: a name that is taken, a folder that is not there', async () => {
   const { spaceId, client } = await setup();
-  await written(client, 'createFile', { spaceId, parentId: null, name: 'notes.txt', content: 'one' });
+  await written(client, 'createFile', { spaceId, parentId: null, name: 'notes.txt', description: '', content: 'one' });
 
-  const taken = await callTool(client, 'createFile', { spaceId, parentId: null, name: 'notes.txt', content: 'two' });
+  const taken = await callTool(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'notes.txt',
+    description: '',
+    content: 'two'
+  });
   assert.equal(taken.isError, true);
   assert.match(taken.texts[0] ?? '', /^CONFLICT: /);
 
@@ -206,6 +275,7 @@ test('createFile is refused as an upload is: a name that is taken, a folder that
     spaceId,
     parentId: SOME_ID,
     name: 'other.txt',
+    description: '',
     content: 'two'
   });
   assert.equal(nowhere.isError, true);
@@ -214,11 +284,23 @@ test('createFile is refused as an upload is: a name that is taken, a folder that
 
 test('the tools that write are held by the storage limits as an upload is, by the bytes of the text: refused, and nothing written', async () => {
   const { ada, spaceId, client } = await setup();
-  const first = await written(client, 'createFile', { spaceId, parentId: null, name: 'notes.txt', content: 'one' });
+  const first = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'notes.txt',
+    description: '',
+    content: 'one'
+  });
   // Four bytes may still be added: é is two of them
   assert.equal((await api.as(ada)(updateSpaceStorageLimit, { spaceId, storageLimit: 7 })).ok, true);
 
-  const created = await callTool(client, 'createFile', { spaceId, parentId: null, name: 'b.txt', content: 'éée' });
+  const created = await callTool(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'b.txt',
+    description: '',
+    content: 'éée'
+  });
   assert.equal(created.isError, true);
   assert.match(
     created.texts[0] ?? '',
@@ -246,7 +328,13 @@ test('the tools that write are held by the storage limits as an upload is, by th
 
 test('updateFileContent adds a version in place of the one that was read, and the versions before it stay', async () => {
   const { ada, spaceId, client } = await setup();
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'plan.md', content: 'first' });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'plan.md',
+    description: '',
+    content: 'first'
+  });
   const { about } = await readPiece(client, { spaceId, fileId: file.id, versionId: null });
 
   const updated = await written(client, 'updateFileContent', {
@@ -270,7 +358,13 @@ test('updateFileContent adds a version in place of the one that was read, and th
 
 test('nothing is written over unseen: updateFileContent on a version that is no longer current is CONFLICT, and writes nothing', async () => {
   const { ada, spaceId, client } = await setup();
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'plan.md', content: 'first' });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'plan.md',
+    description: '',
+    content: 'first'
+  });
   // Somebody else writes in between
   const theirs = await written(client, 'updateFileContent', {
     spaceId,
@@ -297,7 +391,13 @@ test('a long text is read a piece at a time, each piece whole characters, and th
   const { spaceId, client } = await setup();
   // Characters of one, two, three and four bytes, so that pieces end in the middle of some
   const text = 'aé字🐭'.repeat(Math.ceil((MAX_TEXT_READ_BYTES * 2.5) / 10));
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'long.txt', content: text });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'long.txt',
+    description: '',
+    content: text
+  });
 
   const pieces: string[] = [];
   let cursor: string | null = null;
@@ -321,7 +421,13 @@ test('a long text is read a piece at a time, each piece whole characters, and th
 test('reading on with a cursor stays in the version that was being read, whoever wrote to the file since', async () => {
   const { spaceId, client } = await setup();
   const old = 'old '.repeat(MAX_TEXT_READ_BYTES / 4 + 10);
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'long.txt', content: old });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'long.txt',
+    description: '',
+    content: old
+  });
   const first = await readPiece(client, { spaceId, fileId: file.id, versionId: null });
   assert.ok(first.about.nextCursor);
 
@@ -345,7 +451,13 @@ test('reading on with a cursor stays in the version that was being read, whoever
 
 test('a file with no content reads as no text, and still says which version to write over', async () => {
   const { spaceId, client } = await setup();
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'empty.txt', content: '' });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'empty.txt',
+    description: '',
+    content: ''
+  });
   assert.equal(file.version.size, 0);
 
   const called = await callTool(client, 'getFileContent', { spaceId, fileId: file.id, versionId: null });
@@ -393,9 +505,15 @@ test('content that is not text is not read: the answer says so, and which tool s
 
 test('getFileContent is refused as a download is: a folder, a file or a version that is not there, a cursor that is not one', async () => {
   const { ada, spaceId, client } = await setup();
-  const folder = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports' });
+  const folder = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' });
   assert.ok(folder.ok);
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'notes.txt', content: 'one' });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'notes.txt',
+    description: '',
+    content: 'one'
+  });
 
   for (const [input, code] of [
     [{ fileId: folder.data.file.id, versionId: null }, 'NOT_FOUND'],
@@ -413,7 +531,13 @@ test('getFileContent is refused as a download is: a folder, a file or a version 
 
 test('a cursor at the end of the content, or past it, reads nothing more', async () => {
   const { spaceId, client } = await setup();
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'notes.txt', content: 'one' });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'notes.txt',
+    description: '',
+    content: 'one'
+  });
 
   for (const from of [3, 4, MAX_TEXT_READ_BYTES * 1000]) {
     const called = await callTool(client, 'getFileContent', {
@@ -496,12 +620,18 @@ test('getFileContent takes a piece of the content and nothing else: an answer th
 
 test('a read-only key reads content with the tools and writes none; a space its person is not in does not exist for it', async () => {
   const { ada, spaceId, client } = await setup();
-  const file = await written(client, 'createFile', { spaceId, parentId: null, name: 'notes.txt', content: 'one' });
+  const file = await written(client, 'createFile', {
+    spaceId,
+    parentId: null,
+    name: 'notes.txt',
+    description: '',
+    content: 'one'
+  });
   const reader = await connect((await makeKey(ada, 'read')).key);
 
   assert.equal((await readPiece(reader, { spaceId, fileId: file.id, versionId: null })).text, 'one');
   for (const [name, input] of [
-    ['createFile', { spaceId, parentId: null, name: 'other.txt', content: 'two' }],
+    ['createFile', { spaceId, parentId: null, name: 'other.txt', description: '', content: 'two' }],
     ['updateFileContent', { spaceId, fileId: file.id, baseVersionId: file.version.id, content: 'two' }]
   ] as const) {
     const called = await callTool(reader, name, input);

@@ -44,7 +44,7 @@ test('getFileDownloadUrl answers with an address the content is fetched from, an
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
   const bytes = randomBytes(10_000);
-  const file = await upload(ada, { spaceId, name: 'data.bin' }, bytes);
+  const file = await upload(ada, { spaceId, name: 'data.bin', description: '' }, bytes);
 
   const result = await api.as(ada)(getFileDownloadUrl, { spaceId, fileId: file.id, versionId: null });
 
@@ -68,7 +68,7 @@ test('getFileDownloadUrl answers with an address the content is fetched from, an
 test('getFileDownloadUrl gives an earlier version when asked for it by id, saved under the name the file has now', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const first = await upload(ada, { spaceId, name: 'notes.md' }, 'the first');
+  const first = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'the first');
   const second = await upload(
     ada,
     { spaceId, fileId: first.id, baseVersionId: first.version.id },
@@ -93,11 +93,11 @@ test('getFileDownloadUrl gives an earlier version when asked for it by id, saved
 test('getFileDownloadUrl is NOT_FOUND for what has no content to give: no such file, a folder, a file in the trash, a version of another file', async () => {
   const ada = await api.addPerson('Ada');
   const spaceId = await makeSpace(ada);
-  const file = await upload(ada, { spaceId, name: 'notes.md' }, 'kept');
-  const other = await upload(ada, { spaceId, name: 'other.md' }, 'another');
-  const folder = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports' });
+  const file = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'kept');
+  const other = await upload(ada, { spaceId, name: 'other.md', description: '' }, 'another');
+  const folder = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' });
   assert.ok(folder.ok);
-  const trashed = await upload(ada, { spaceId, name: 'gone.md' }, 'in the trash');
+  const trashed = await upload(ada, { spaceId, name: 'gone.md', description: '' }, 'in the trash');
   assert.ok((await api.as(ada)(trashFile, { spaceId, fileId: trashed.id })).ok);
 
   for (const input of [
@@ -119,7 +119,7 @@ test('getFileDownloadUrl is a read of the space: a viewer and a read-only key ge
   const stranger = await api.addPerson('Edsger');
   const spaceId = await makeSpace(ada);
   await api.db.insert(spaceMembers).values({ spaceId, userId: grace.id, role: 'viewer' });
-  const file = await upload(ada, { spaceId, name: 'notes.md' }, 'for members');
+  const file = await upload(ada, { spaceId, name: 'notes.md', description: '' }, 'for members');
   const key = await api.as(ada)(createApiKey, { name: 'Reader', permission: 'read' });
   assert.ok(key.ok);
   const input = { spaceId, fileId: file.id, versionId: null };

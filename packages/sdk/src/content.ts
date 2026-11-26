@@ -89,6 +89,9 @@ export interface ContentMethods {
   /**
    * Makes a file with this content: in the folder parentId, or directly in the space when parentId is null. Answers
    * with the file.
+   * description is what the file is, for whoever looks for it later: getMatchingFiles reads names and descriptions
+   * and nothing else, so the words in it are the words the file is found by. Say what it holds, in the words
+   * somebody would look for it with, and not its name again. It has to be there: '' makes the file without one.
    * NOT_FOUND: there is no folder parentId. CONFLICT: the name is taken there. SPACE_STORAGE_LIMIT_EXCEEDED: the
    * space may not hold this much more (getSpaceSize says how much it holds, and the most it may).
    * MEMBER_STORAGE_LIMIT_EXCEEDED: the space may, and the person the key belongs to may not (getMembers says the

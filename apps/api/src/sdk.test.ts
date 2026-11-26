@@ -68,7 +68,7 @@ test('the operations are called as the person the key belongs to', async () => {
   assert.equal((await drive.getProfile()).name, 'Ada');
   assert.equal((await drive.getServerInfo()).version, '1.2.3');
 
-  const { file: folder } = await drive.createFolder({ spaceId, parentId: null, name: 'Reports' });
+  const { file: folder } = await drive.createFolder({ spaceId, parentId: null, name: 'Reports', description: '' });
   assert.equal(folder.path, '/Reports');
   const { file: renamed } = await drive.updateFile({ spaceId, fileId: folder.id, name: 'Reports 2026' });
   assert.equal(renamed.path, '/Reports 2026');
@@ -83,16 +83,18 @@ test('the operations are called as the person the key belongs to', async () => {
 
 test('text, bytes and a file on disk are each uploaded with their length, and come back as they went', async () => {
   const { spaceId, drive } = await start();
-  const { file: folder } = await drive.createFolder({ spaceId, parentId: null, name: 'Reports' });
+  const { file: folder } = await drive.createFolder({ spaceId, parentId: null, name: 'Reports', description: '' });
 
   // Text, into a folder
   const { file: text } = await drive.uploadFile({
     spaceId,
     parentId: folder.id,
     name: 'summary.md',
+    description: ' The summary of the reports, for the board ',
     content: '# héllo'
   });
   assert.equal(text.path, '/Reports/summary.md');
+  assert.equal(text.description, 'The summary of the reports, for the board');
   assert.equal(text.version?.size, Buffer.byteLength('# héllo'));
   // The version says which key wrote it
   assert.equal(text.version?.apiKey?.name, 'sdk write');
@@ -100,7 +102,13 @@ test('text, bytes and a file on disk are each uploaded with their length, and co
 
   // Bytes, directly in the space
   const bytes = new Uint8Array([0, 1, 2, 253, 254, 255]);
-  const { file: binary } = await drive.uploadFile({ spaceId, parentId: null, name: 'raw.bin', content: bytes });
+  const { file: binary } = await drive.uploadFile({
+    spaceId,
+    parentId: null,
+    name: 'raw.bin',
+    description: '',
+    content: bytes
+  });
   assert.equal(binary.parentId, null);
   assert.deepEqual(await (await drive.downloadFile({ spaceId, fileId: binary.id })).bytes(), bytes);
 
@@ -109,7 +117,13 @@ test('text, bytes and a file on disk are each uploaded with their length, and co
   const large = Buffer.alloc(3 * 1024 * 1024, 'pocketmice');
   await writeFile(onDisk, large);
   const name = 'Q3 报告 & notes = a+b.bin';
-  const { file: big } = await drive.uploadFile({ spaceId, parentId: null, name, content: await openAsBlob(onDisk) });
+  const { file: big } = await drive.uploadFile({
+    spaceId,
+    parentId: null,
+    name,
+    description: '',
+    content: await openAsBlob(onDisk)
+  });
   assert.equal(big.name, name);
   assert.equal(big.version?.size, large.length);
   assert.equal(big.version?.sha256, sha256(large));
@@ -119,7 +133,13 @@ test('text, bytes and a file on disk are each uploaded with their length, and co
   assert.equal(sha256(Buffer.concat(pieces)), sha256(large));
 
   // Content of no bytes is a file too
-  const { file: empty } = await drive.uploadFile({ spaceId, parentId: null, name: 'empty.txt', content: '' });
+  const { file: empty } = await drive.uploadFile({
+    spaceId,
+    parentId: null,
+    name: 'empty.txt',
+    description: '',
+    content: ''
+  });
   assert.equal(empty.version?.size, 0);
   const nothing = await drive.downloadFile({ spaceId, fileId: empty.id });
   assert.equal(nothing.versionId, empty.version?.id);
@@ -128,7 +148,13 @@ test('text, bytes and a file on disk are each uploaded with their length, and co
 
 test('writing over a file names the version a download said it was, and a version that is no longer current is CONFLICT', async () => {
   const { spaceId, drive } = await start();
-  const { file } = await drive.uploadFile({ spaceId, parentId: null, name: 'notes.md', content: 'one' });
+  const { file } = await drive.uploadFile({
+    spaceId,
+    parentId: null,
+    name: 'notes.md',
+    description: '',
+    content: 'one'
+  });
 
   const first = await drive.downloadFile({ spaceId, fileId: file.id });
   assert.equal(first.versionId, file.version?.id);
@@ -161,14 +187,14 @@ test('writing over a file names the version a download said it was, and a versio
 
 test('what the server refuses is thrown with its code: by an operation and by the content alike', async () => {
   const { url, spaceId, drive, reader } = await start();
-  const { file: folder } = await drive.createFolder({ spaceId, parentId: null, name: 'Reports' });
-  const { file } = await drive.uploadFile({ spaceId, parentId: null, name: 'a.md', content: 'a' });
+  const { file: folder } = await drive.createFolder({ spaceId, parentId: null, name: 'Reports', description: '' });
+  const { file } = await drive.uploadFile({ spaceId, parentId: null, name: 'a.md', description: '', content: 'a' });
 
   assert.deepEqual(await refused(drive.getFileByPath({ spaceId, path: '/nope.md' })), ['NOT_FOUND', 'getFileByPath']);
-  assert.deepEqual(await refused(drive.uploadFile({ spaceId, parentId: null, name: 'a.md', content: 'again' })), [
-    'CONFLICT',
-    'uploadFile'
-  ]);
+  assert.deepEqual(
+    await refused(drive.uploadFile({ spaceId, parentId: null, name: 'a.md', description: '', content: 'again' })),
+    ['CONFLICT', 'uploadFile']
+  );
   // A folder has no content. What is thrown is the refusal: it is not handed over as the bytes of a file
   assert.deepEqual(await refused(drive.downloadFile({ spaceId, fileId: folder.id })), ['NOT_FOUND', 'downloadFile']);
 
@@ -176,10 +202,10 @@ test('what the server refuses is thrown with its code: by an operation and by th
   assert.equal((await reader.getFile({ spaceId, fileId: file.id })).file.name, 'a.md');
   assert.equal(await (await reader.downloadFile({ spaceId, fileId: file.id })).text(), 'a');
   assert.deepEqual(await refused(reader.trashFile({ spaceId, fileId: file.id })), ['FORBIDDEN', 'trashFile']);
-  assert.deepEqual(await refused(reader.uploadFile({ spaceId, parentId: null, name: 'b.md', content: 'b' })), [
-    'FORBIDDEN',
-    'uploadFile'
-  ]);
+  assert.deepEqual(
+    await refused(reader.uploadFile({ spaceId, parentId: null, name: 'b.md', description: '', content: 'b' })),
+    ['FORBIDDEN', 'uploadFile']
+  );
 
   // A key nobody made, and a port nothing listens on
   const stranger = createPocketmice({ url, apiKey: 'pm_nobody-made-this-key' });
@@ -205,10 +231,10 @@ test('an address that redirects is not followed: the call fails with the status,
     const drive = createPocketmice({ url: `http://127.0.0.1:${port}`, apiKey: key });
 
     assert.deepEqual(await refused(drive.getSpaces()), ['BAD_RESPONSE', 'getSpaces']);
-    assert.deepEqual(await refused(drive.uploadFile({ spaceId, parentId: null, name: 'a.md', content: 'a' })), [
-      'BAD_RESPONSE',
-      'uploadFile'
-    ]);
+    assert.deepEqual(
+      await refused(drive.uploadFile({ spaceId, parentId: null, name: 'a.md', description: '', content: 'a' })),
+      ['BAD_RESPONSE', 'uploadFile']
+    );
     // Nothing was written by the way
     const { files } = await createPocketmice({ url, apiKey: key }).getFiles({ spaceId, parentId: null });
     assert.deepEqual(files, []);
@@ -223,7 +249,7 @@ test('what the SDK leaves out is refused by the server: a stream, sent by the fe
   // Content can take a stream
   const { url, key, spaceId } = await start();
 
-  const response = await fetch(new URL(fileContentPath({ spaceId, name: 'stream.bin' }), url), {
+  const response = await fetch(new URL(fileContentPath({ spaceId, name: 'stream.bin', description: '' }), url), {
     method: 'PUT',
     headers: { authorization: apiKeyAuthorization(key) },
     body: Readable.toWeb(Readable.from([Buffer.from('some bytes')])) as ReadableStream,

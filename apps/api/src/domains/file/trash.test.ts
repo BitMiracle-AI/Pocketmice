@@ -28,7 +28,7 @@ async function makeSpace(owner: CurrentUser, name = 'Research notes') {
 
 /** Makes a folder as this person, in the folder parentId or directly in the space, and returns it */
 async function makeFolder(person: CurrentUser, spaceId: string, parentId: string | null, name: string) {
-  const result = await api.as(person)(createFolder, { spaceId, parentId, name });
+  const result = await api.as(person)(createFolder, { spaceId, parentId, name, description: '' });
   assert.ok(result.ok, `createFolder "${name}" should have worked: ${JSON.stringify(result)}`);
   return result.data.file;
 }
@@ -60,7 +60,7 @@ async function everythingOn(person: CurrentUser, spaceId: string, file: { id: st
     await call(getFile, { spaceId, fileId: file.id }),
     await call(getFileByPath, { spaceId, path: file.path }),
     await call(getFiles, { spaceId, parentId: file.id }),
-    await call(createFolder, { spaceId, parentId: file.id, name: 'Inside' }),
+    await call(createFolder, { spaceId, parentId: file.id, name: 'Inside', description: '' }),
     await call(updateFile, { spaceId, fileId: file.id, name: 'Renamed' }),
     await call(moveFile, { spaceId, fileId: file.id, parentId: null }),
     await call(trashFile, { spaceId, fileId: file.id })

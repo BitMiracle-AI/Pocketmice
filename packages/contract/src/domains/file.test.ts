@@ -98,14 +98,43 @@ test('text that is not a path is refused: no / in front, an empty name, a name n
 test('createFolder says where: parentId is a folder, or null for directly in the space, and cannot be left out', () => {
   const input = createFolder.input;
 
-  assert.deepEqual(input.parse({ spaceId: SPACE, parentId: null, name: 'Reports' }), {
+  assert.deepEqual(input.parse({ spaceId: SPACE, parentId: null, name: 'Reports', description: '' }), {
     spaceId: SPACE,
     parentId: null,
     name: 'Reports',
     description: ''
   });
-  assert.equal(input.safeParse({ spaceId: SPACE, parentId: FILE, name: 'Reports' }).success, true);
-  assert.equal(input.safeParse({ spaceId: SPACE, name: 'Reports' }).success, false);
+  assert.equal(input.safeParse({ spaceId: SPACE, parentId: FILE, name: 'Reports', description: '' }).success, true);
+  assert.equal(input.safeParse({ spaceId: SPACE, name: 'Reports', description: '' }).success, false);
+});
+
+test('making a folder or a file says what it is: the description may be empty, and may not be left out', () => {
+  const folder = { spaceId: SPACE, parentId: null, name: 'Reports' };
+  const file = { spaceId: SPACE, name: 'report.md' };
+
+  for (const [input, rest] of [
+    [createFolder.input, folder],
+    [newFileQuery, file]
+  ] as const) {
+    assert.equal(input.safeParse({ ...rest, description: '' }).success, true);
+    assert.equal(input.parse({ ...rest, description: ' Q3 figures ' }).description, 'Q3 figures');
+
+    // Left out, the caller is told what to write: it may never have read how
+    const leftOut = input.safeParse(rest);
+    assert.equal(leftOut.success, false);
+    const [issue] = leftOut.error?.issues ?? [];
+    assert.deepEqual(issue?.path, ['description']);
+    assert.match(issue?.message ?? '', /^It was left out\. Say what this is/);
+  }
+
+  // Anything else that is wrong with it is said as it always is, and not as "left out"
+  const tooLong = newFileQuery.safeParse({ ...file, description: 'a'.repeat(FILE_DESCRIPTION_MAX_LENGTH + 1) });
+  assert.doesNotMatch(tooLong.error?.issues[0]?.message ?? '', /left out/);
+  const notText = createFolder.input.safeParse({ ...folder, description: 5 });
+  assert.doesNotMatch(notText.error?.issues[0]?.message ?? '', /left out/);
+
+  // Changing a file is not making one: a description left out there stays as it is
+  assert.equal(updateFile.input.safeParse({ spaceId: SPACE, fileId: FILE, name: 'Reports' }).success, true);
 });
 
 test('updateFile takes a name, a description or both, and refuses a change of nothing', () => {
@@ -165,11 +194,21 @@ test('getMatchingFiles says where to look: folderId is a folder, or null for the
 
 test('the query of an upload says a new file or a new version, and refuses a parameter it does not know', () => {
   // Left out, parentId means directly in the space: a query cannot say null
-  assert.deepEqual(newFileQuery.parse({ spaceId: SPACE, name: ' report.md ' }), { spaceId: SPACE, name: 'report.md' });
-  assert.equal(newFileQuery.safeParse({ spaceId: SPACE, parentId: FILE, name: 'report.md' }).success, true);
-  assert.equal(newFileQuery.safeParse({ spaceId: SPACE, name: 'a/b' }).success, false);
+  assert.deepEqual(newFileQuery.parse({ spaceId: SPACE, name: ' report.md ', description: '' }), {
+    spaceId: SPACE,
+    name: 'report.md',
+    description: ''
+  });
+  assert.equal(
+    newFileQuery.safeParse({ spaceId: SPACE, parentId: FILE, name: 'report.md', description: '' }).success,
+    true
+  );
+  assert.equal(newFileQuery.safeParse({ spaceId: SPACE, name: 'a/b', description: '' }).success, false);
   // A misspelled parameter is not dropped: the file would land somewhere the caller did not mean
-  assert.equal(newFileQuery.safeParse({ spaceId: SPACE, parentid: FILE, name: 'report.md' }).success, false);
+  assert.equal(
+    newFileQuery.safeParse({ spaceId: SPACE, parentid: FILE, name: 'report.md', description: '' }).success,
+    false
+  );
 
   assert.equal(newVersionQuery.safeParse({ spaceId: SPACE, fileId: FILE, baseVersionId: FILE }).success, true);
   // Writing over a file without saying which version is replaced is not a query
@@ -182,17 +221,25 @@ test('the address of an upload is read back by the query it was written for', ()
 
   // A name with what a query gives a meaning of its own (a space, &, =, +, #, ?) and with another script
   const name = 'Q3 报告 & notes = a+b #1?.md';
-  const newFile = fileContentPath({ spaceId: SPACE, parentId: FILE, name });
+  const description = 'Figures of Q3 & the notes = a+b #1? 第三季度的数字';
+  const newFile = fileContentPath({ spaceId: SPACE, parentId: FILE, name, description });
   assert.equal(newFile.startsWith('/api/fileContent?'), true);
-  assert.deepEqual(newFileQuery.parse(queryOf(newFile)), { spaceId: SPACE, parentId: FILE, name });
+  assert.deepEqual(newFileQuery.parse(queryOf(newFile)), { spaceId: SPACE, parentId: FILE, name, description });
 
-  // Directly in the space is null, as in every operation, or left out: neither is written into the query
+  // Directly in the space is null, as in every operation, or left out: neither is written into the query. An
+  // empty description is written: it is not "none", it is what the caller said
   for (const parentId of [null, undefined]) {
-    assert.deepEqual(queryOf(fileContentPath({ spaceId: SPACE, parentId, name: 'a.md' })), {
-      spaceId: SPACE,
-      name: 'a.md'
-    });
+    const path = fileContentPath({ spaceId: SPACE, parentId, name: 'a.md', description: '' });
+    assert.deepEqual(queryOf(path), { spaceId: SPACE, name: 'a.md', description: '' });
+    assert.equal(newFileQuery.safeParse(queryOf(path)).success, true);
   }
+
+  // The longest description there is, in the script that takes the most bytes to write into an address: it
+  // comes back as it went, and the address stays under what Node takes for the head of a request (16 KB)
+  const longest = '描'.repeat(FILE_DESCRIPTION_MAX_LENGTH);
+  const longestPath = fileContentPath({ spaceId: SPACE, parentId: FILE, name: 'a.md', description: longest });
+  assert.equal(newFileQuery.parse(queryOf(longestPath)).description, longest);
+  assert.equal(longestPath.length < 12 * 1024, true, `${longestPath.length}`);
 
   const newVersion = { spaceId: SPACE, fileId: FILE, baseVersionId: FILE };
   assert.deepEqual(newVersionQuery.parse(queryOf(fileContentPath(newVersion))), newVersion);

@@ -193,7 +193,7 @@ on the page of the members, and the limit an invite link gives when the link is 
 much the space holds, and how much each member does, and among the files how much a folder that is picked holds.
 
 A reverse proxy goes in front of the API, which by itself listens on its own machine only. The API counts on the
-proxy for four things:
+proxy for five things:
 
 - The limit on the size of a request body is raised to 1 GB (nginx allows 1 MB unless told otherwise).
 - `X-Forwarded-For` is set to the address each request came from, in place of whatever the client sent: the limits
@@ -209,10 +209,15 @@ proxy for four things:
   two hours. nginx (after a minute), Traefik (90 seconds), Caddy (two minutes) and Envoy (an hour) do so by
   themselves. A proxy told to keep them longer than two hours now and then sends a request down a connection the
   API is just closing, and answers 502 for it.
+- An address of 12 KB is passed on. An upload names the new file and says what it is in its query, and the longest
+  name with the longest description, both in Chinese, come to that. nginx takes 8 KB unless told otherwise
+  (`large_client_header_buffers 4 16k;`) and answers 414 above it, which is a description of some 870 Chinese
+  characters. The API itself takes 16 KB.
 
 Tried behind nginx, both holding a request body until all of it has arrived (its default) and passing it on as it
 comes; and with nginx keeping its connections to the API, where requests timed to the moment an idle one is closed
-were all answered. Tried behind Traefik 3.6 with that limit lifted: an upload that took 78 seconds and one of 300
+were all answered; an upload whose address was 11.6 KB was refused by nginx as it comes and taken with the line
+above. Tried behind Traefik 3.6 with that limit lifted: an upload that took 78 seconds and one of 300
 MB arrived whole, and a client that named an `X-Forwarded-For` of its own was still counted by its real address.
 
 An upload that cannot be taken (the name is in use, a storage limit would be passed) is refused before its bytes
@@ -268,7 +273,13 @@ const drive = createPocketmice({ url: 'http://localhost:11210', apiKey: 'pm_...'
 const { space } = await drive.createSpace({ name: 'Research' });
 const spaceId = space.id;
 
-const { file } = await drive.uploadFile({ spaceId, parentId: null, name: 'report.md', content: '# Report' });
+const { file } = await drive.uploadFile({
+  spaceId,
+  parentId: null,
+  name: 'report.md',
+  description: 'Quarterly report for the board, 2026 Q3: revenue, hiring, open risks',
+  content: '# Report'
+});
 
 const download = await drive.downloadFile({ spaceId, fileId: file.id });
 const text = await download.text();
@@ -292,6 +303,8 @@ try {
   `Blob` that Node's `openAsBlob` gives for it, so that it is not read into memory whole. `downloadFile` asks
   `getFileDownloadUrl` where the bytes are and fetches them there, so the program has to reach the bucket as well
   as the server.
+- Making a file or a folder takes its `description`: what it is, in the words somebody would look for it with.
+  Looking for files reads names and descriptions and nothing else. It may be `''`, and it may not be left out.
 - A method that fails throws a `PocketmiceError`, and nothing else. Decide what to do by its `code`, which is the
   error code the server answered with, or one of three the SDK arrives at itself: `UNREACHABLE` when the server
   was not reached, `BAD_RESPONSE` when what came back is not what was agreed, `UNEXPECTED` when sending the request
@@ -334,7 +347,8 @@ claude mcp add --transport http pocketmice https://api.example.com/api/mcp \
 Every operation that is done as the person a key belongs to is a tool (its `access` is `authenticated`), under
 the operation's own name, with the description and the input its definition has. Three more tools read and write
 the content of files as text: `getFileContent`, `createFile` and `updateFileContent`. A long text is read a piece
-at a time, and writing over a file names the version being replaced, as everywhere else.
+at a time, and writing over a file names the version being replaced, as everywhere else. Making a file or a folder
+asks the agent what it is (`description`), since that is what it will be found by.
 
 A tool does what the same key does over HTTP, and nothing else: it sends a request to the API as the caller, and
 what the API refuses comes back as the error code and its message. So a read-only key reads, and a viewer changes

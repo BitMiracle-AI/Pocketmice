@@ -65,7 +65,7 @@ async function makeKey(person: CurrentUser, permission: 'read' | 'write') {
 function put(who: Who, spaceId: string, target: { name: string } | { over: Uploaded }, bytes: number) {
   const query: Record<string, string> =
     'name' in target
-      ? { spaceId, name: target.name }
+      ? { spaceId, name: target.name, description: '' }
       : { spaceId, fileId: target.over.id, baseVersionId: target.over.version.id };
   const body = Buffer.alloc(bytes, 'a');
   return api.send(who, `${FILE_CONTENT_PATH}?${new URLSearchParams(query)}`, {
@@ -132,7 +132,10 @@ test('what a space holds is every version of every file in it, the versions befo
   const draft = await upload(ada, spaceId, { name: 'draft.md' }, 10);
   await upload(ada, other, { name: 'elsewhere.md' }, 7);
   // A folder holds nothing, and an empty file is a version of no bytes
-  assert.equal((await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports' })).ok, true);
+  assert.equal(
+    (await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' })).ok,
+    true
+  );
   await upload(ada, spaceId, { name: 'empty.md' }, 0);
   assert.deepEqual(await sizeOf(spaceId, ada), { storageSize: 150, storageLimit: null });
 
@@ -433,7 +436,7 @@ test('a limit under what is held is taken as it is, and only adding bytes is ref
     'SPACE_STORAGE_LIMIT_EXCEEDED'
   ]);
 
-  const folder = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports' });
+  const folder = await api.as(ada)(createFolder, { spaceId, parentId: null, name: 'Reports', description: '' });
   const renamed = await api.as(ada)(updateFile, { spaceId, fileId: notes.id, name: 'renamed.md' });
   const read = await api.as(ada)(getFileDownloadUrl, { spaceId, fileId: notes.id, versionId: null });
   const trashed = await api.as(ada)(trashFile, { spaceId, fileId: notes.id });

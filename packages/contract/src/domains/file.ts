@@ -48,6 +48,10 @@ import { cursor, limit, nextCursor, PAGED } from '../paging.ts';
 // of a space, or of one folder and the folders inside it, that have every one of the words in their name or their
 // description. Only what a file is called and how it is described is looked at: not what it holds, and not the
 // names of the folders it is in. What is in the trash is not found.
+// So a file is found by what was written down about it, and the time to write it down is when the file is made:
+// whoever makes it knows what it is. That is why making a file or a folder asks for its description (createFolder,
+// newFileQuery). It may be empty, and it may not be left out: having nothing to say is said, not passed over.
+// Written afterwards it is a second call that nothing asks for.
 //
 // 5. Pages. A list that can grow without limit comes a page at a time, by the rule every such list has (paging.ts).
 //
@@ -72,13 +76,22 @@ export const fileKind = z.enum(FILE_KINDS);
  * So whatever text of a file is compared comes in through this: its name, a path, its description and what is
  * looked for. Each is turned into the first of the two ways (the form Unicode calls NFC) before anything else is
  * asked of it, and that is how it is kept and answered.
+ * leftOut is what to answer when the text is not there at all: for a text whose absence wants more than a word.
  * NFC does one thing more, which nobody asked for and which is left as it is. A few hundred characters that
  * Unicode has only for the sake of older encodings become the character they stand for: the ohm sign becomes the
  * letter omega. Among them are old forms of Japanese characters, drawn a little differently from the usual one
  * (U+FA19 for U+795E), so a name written with one of those comes back written with the usual one. Keeping them
  * would take a rule of our own in the place of NFC.
  */
-const sameWriting = z.string().normalize('NFC');
+function sameWriting(leftOut?: string) {
+  // What is said of a text that is not there at all, in place of the library's "expected string". Anything else
+  // that is wrong with it is said as it always is
+  const text =
+    leftOut === undefined
+      ? z.string()
+      : z.string({ error: ({ input }) => (input === undefined ? leftOut : undefined) });
+  return text.normalize('NFC');
+}
 
 /** The name of a file has at most this many characters */
 export const FILE_NAME_MAX_LENGTH = 255;
@@ -101,7 +114,7 @@ function isFileName(name: string): boolean {
  * notes are two names. A character that can be written in two ways is written one way (see sameWriting), so the
  * two are one name.
  */
-export const fileName = sameWriting
+export const fileName = sameWriting()
   .trim()
   .refine(isFileName, `A name has 1 to ${FILE_NAME_MAX_LENGTH} characters, none of them /, and is not . or ..`);
 
@@ -119,10 +132,32 @@ export const FOLDER_DEPTH_MAX = 100;
 export const FILE_DESCRIPTION_MAX_LENGTH = 1024;
 
 /**
+ * How the description of an operation that takes a description says what to write in it: once, for all of them.
+ * It is what a model reads when the operation is its tool, at the moment it fills the field in.
+ */
+export const DESCRIBED =
+  'description is what this is, for whoever looks for it later: getMatchingFiles reads names and descriptions and ' +
+  'nothing else, so the words in it are the words this is found by. Say what it holds, in the words somebody ' +
+  'would look for it with: its subject, the people, the project and the time it is about, what kind of thing it ' +
+  'is and where it came from. The name is looked at already: do not say it again.';
+
+/** The same for an operation that makes a file or a folder, where the description has to be there */
+export const DESCRIBED_WHEN_MADE = `${DESCRIBED} It has to be there: give it empty only when nothing is known of it.`;
+
+/**
+ * What whoever leaves the description out is told. It is all a caller gets who never read how to write one: a
+ * program written before making a file asked for it, or an agent with an older copy of the skill.
+ */
+const DESCRIPTION_LEFT_OUT =
+  'It was left out. Say what this is, in the words somebody would look for it with (what it holds, its subject, ' +
+  'the time it is about, where it came from): looking for files reads names and descriptions and nothing else. ' +
+  'To give none, send it empty: that is said, and not left out.';
+
+/**
  * What a file is, in the words of whoever wrote it down, a person or an agent: what it holds, where it came from,
  * what to do with it. Spaces around it are dropped. Empty means there is none.
  */
-export const fileDescription = sameWriting.trim().max(FILE_DESCRIPTION_MAX_LENGTH);
+export const fileDescription = sameWriting(DESCRIPTION_LEFT_OUT).trim().max(FILE_DESCRIPTION_MAX_LENGTH);
 
 /** A path has at most this many characters */
 export const FILE_PATH_MAX_LENGTH = 4096;
@@ -144,7 +179,7 @@ export function pathOfNames(names: readonly string[]): string {
 }
 
 /** The path of a file: /Reports/2026/summary.md */
-export const filePath = sameWriting.refine(
+export const filePath = sameWriting().refine(
   (path) => namesOfPath(path) !== null,
   'A path is written like /folder/name: it starts with /.'
 );
@@ -158,7 +193,7 @@ const QUERY_LENGTH = `What to look for has 1 to ${SEARCH_QUERY_MAX_LENGTH} chara
  * What to look for: one word, or several with spaces between. Spaces around it are dropped. What it finds is said
  * once, in the description of getMatchingFiles.
  */
-export const searchQuery = sameWriting.trim().min(1, QUERY_LENGTH).max(SEARCH_QUERY_MAX_LENGTH, QUERY_LENGTH);
+export const searchQuery = sameWriting().trim().min(1, QUERY_LENGTH).max(SEARCH_QUERY_MAX_LENGTH, QUERY_LENGTH);
 
 /**
  * The words of what to look for: what is between its spaces. A space is a space of any kind, a tab or the wide
@@ -225,7 +260,8 @@ export const DOWNLOAD_URL_SECONDS = 300;
 
 /**
  * What a caller hands to fileContentPath for each of the two queries below. For a new file parentId may be null,
- * which is how every operation says "directly in the space"; in the query itself it is left out.
+ * which is how every operation says "directly in the space"; in the query itself it is left out. The description
+ * is not like that: empty is written, as description= with nothing after it.
  */
 export type NewFileQuery = Omit<z.input<typeof newFileQuery>, 'parentId'> & { parentId?: string | null };
 export type NewVersionQuery = z.input<typeof newVersionQuery>;
@@ -233,7 +269,7 @@ export type NewVersionQuery = z.input<typeof newVersionQuery>;
 /**
  * The address of one upload, after the host: FILE_CONTENT_PATH with its query. Every caller builds
  * it here, so that a name is written into a query the one way that is right, and "none" is said the one way a
- * query can say it: a field that is null, or left out, is not written.
+ * query can say it: a field that is null, or left out, is not written. An empty text is not "none", and is written.
  */
 export function fileContentPath(query: NewFileQuery | NewVersionQuery): string {
   const written = new URLSearchParams();
@@ -246,11 +282,20 @@ export function fileContentPath(query: NewFileQuery | NewVersionQuery): string {
 /**
  * The query of an upload that makes a file: in the folder parentId, or directly in the space when parentId is left
  * out. (A query cannot say null, so here leaving it out is how "directly in the space" is said.)
+ * description is what the file is (see DESCRIBED_WHEN_MADE), and has to be there: empty, description= with nothing after it,
+ * makes the file without one. It is the one long thing in the query: 1024 characters of Chinese are about 9,200
+ * bytes of address, which Node takes (its limit on a request's head is 16 KB) and a proxy in front may not (nginx
+ * takes 8 KB unless told otherwise, and answers 414).
  * NOT_FOUND: there is no folder parentId. CONFLICT: the name is taken there. SPACE_STORAGE_LIMIT_EXCEEDED: the
  * space may not hold this much more. MEMBER_STORAGE_LIMIT_EXCEEDED: the space may, and the caller may not (see
  * "Storage limits" in space.ts).
  */
-export const newFileQuery = z.strictObject({ spaceId: id, parentId: id.optional(), name: fileName });
+export const newFileQuery = z.strictObject({
+  spaceId: id,
+  parentId: id.optional(),
+  name: fileName,
+  description: fileDescription
+});
 
 /**
  * The query of an upload that writes over a file: the content becomes a new version, in place of baseVersionId.
@@ -265,7 +310,9 @@ export const createFolder = operation({
   name: 'createFolder',
   description:
     'Makes a folder, in the folder parentId or directly in the space when parentId is null. Answers with the ' +
-    'folder. NOT_FOUND: there is no folder parentId. CONFLICT: the name is taken there, or the folder would be ' +
+    'folder. ' +
+    DESCRIBED_WHEN_MADE +
+    ' NOT_FOUND: there is no folder parentId. CONFLICT: the name is taken there, or the folder would be ' +
     `deeper than folders nest, which is ${FOLDER_DEPTH_MAX} deep.`,
   kind: 'write',
   access: 'authenticated',
@@ -275,7 +322,7 @@ export const createFolder = operation({
     spaceId: id,
     parentId: id.nullable(),
     name: fileName,
-    description: fileDescription.default('')
+    description: fileDescription
   }),
   output: z.object({ file }),
   errors: ['NOT_FOUND', 'CONFLICT']
@@ -406,8 +453,9 @@ export const updateFile = operation({
   name: 'updateFile',
   description:
     'Changes the name of a file or a folder, its description, or both: what is left out stays as it is. Where ' +
-    'it is does not change; that is moveFile. Answers with the file as it is after the change. NOT_FOUND: ' +
-    'there is no such file. CONFLICT: the new name is taken in the folder it is in.',
+    'it is does not change; that is moveFile. Answers with the file as it is after the change. ' +
+    DESCRIBED +
+    ' NOT_FOUND: there is no such file. CONFLICT: the new name is taken in the folder it is in.',
   kind: 'write',
   access: 'authenticated',
   belongsTo: 'space',

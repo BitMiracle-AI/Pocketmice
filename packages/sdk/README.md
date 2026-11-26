@@ -34,7 +34,13 @@ const drive = createPocketmice({ url: 'https://api.example.com', apiKey: 'pm_...
 const { space } = await drive.createSpace({ name: 'Research' });
 const spaceId = space.id;
 
-const { file } = await drive.uploadFile({ spaceId, parentId: null, name: 'report.md', content: '# Report' });
+const { file } = await drive.uploadFile({
+  spaceId,
+  parentId: null,
+  name: 'report.md',
+  description: 'Quarterly report for the board, 2026 Q3: revenue, hiring, open risks',
+  content: '# Report'
+});
 
 const download = await drive.downloadFile({ spaceId, fileId: file.id });
 const text = await download.text();
@@ -73,8 +79,18 @@ The content has three methods: `uploadFile`, `uploadFileVersion` and `downloadFi
   ```ts
   import { openAsBlob } from 'node:fs';
 
-  await drive.uploadFile({ spaceId, parentId: null, name: 'data.csv', content: await openAsBlob('data.csv') });
+  await drive.uploadFile({
+    spaceId,
+    parentId: null,
+    name: 'data.csv',
+    description: 'Orders of October 2026 by customer, exported from the shop',
+    content: await openAsBlob('data.csv')
+  });
   ```
+
+- A new file takes its `description`: what it is, in the words somebody would look for it with. `getMatchingFiles`
+  reads names and descriptions and nothing else, so a file with none is found by its name alone. It may be `''`,
+  and it may not be left out; `createFolder` takes one the same way.
 
 - A download says which version it is (`versionId`) and hands out its bytes once: all of them with `text()` or
   `bytes()`, or as they arrive with `body`, a stream, for content too large to hold.

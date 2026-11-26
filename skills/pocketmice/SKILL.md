@@ -9,7 +9,7 @@ description: Work with the files of a Pocketmice drive, a cloud drive that peopl
 Pocketmice is a cloud drive that people and agents share. You call it over HTTP with an API key that a person made.
 What you do is done as that person: in the spaces they are in, in the role they have there.
 
-Five facts decide how everything below works:
+Six facts decide how everything below works:
 
 - **A space is the boundary.** A space is a set of files together with the people who can get in. Every file
   belongs to one space, and almost every call names it with `spaceId`.
@@ -18,6 +18,9 @@ Five facts decide how everything below works:
   names: every file in an answer carries its `path`, and `getFileByPath` turns a path into the file.
 - **Every write is a new version.** The versions before it stay. To write over a file you name the version you are
   replacing (`baseVersionId`); if somebody wrote in between, the answer is `CONFLICT` and nothing is written.
+- **A file is found by what was said about it.** Looking for files reads names and descriptions, and never what a
+  file holds. So making a file or a folder asks for its `description`, and whoever makes it writes it: that is you.
+  See [Describing what you make](#describing-what-you-make).
 - **Deleting is putting in the trash.** `trashFile` removes nothing, and `restoreFile` undoes it. While a file is in
   the trash it does not exist for any other call.
 - **Some things only the person does.** No API key reads, makes or deletes API keys or invites, removes a member or
@@ -95,7 +98,7 @@ pm getFileByPath '{"spaceId":"<space>","path":"/Reports/2026/summary.md"}'
     "parentId": "dbb28a9e-a52b-4794-a601-801d5fc3223f",
     "name": "summary.md",
     "kind": "file",
-    "description": "",
+    "description": "Sales review of 2026 Q3: revenue by region, churn, and the three actions agreed",
     "path": "/Reports/2026/summary.md",
     "version": {
       "id": "9ba848c4-72f9-46e2-8e46-15e72c335d5e",
@@ -192,21 +195,25 @@ The content of a file does not go through an operation. It is sent to one addres
 ```sh
 curl -sS -T ./summary.md "$POCKETMICE_URL/api/fileContent" \
   --url-query "spaceId=<space>" --url-query "parentId=<folder id>" --url-query "name=summary.md" \
+  --url-query "description=Sales review of 2026 Q3: revenue by region, churn, and the three actions agreed" \
   -H "authorization: Bearer $POCKETMICE_API_KEY"
 ```
 
 The answer is the new file, as `getFile` answers.
 
+- `description` says what the file is, and has to be there: without it the upload is `INVALID_INPUT` and nothing
+  is made. What to write is in [Describing what you make](#describing-what-you-make).
+
 - For a file directly in the space, leave `parentId` out. (Here, and only here, "none" is said by leaving it out:
   a query cannot say `null`.)
 - `--url-query` encodes the name for the address, which a name with a space or any non-ASCII character needs. It
-  takes curl 7.87 or later. With an older curl, percent-encode the name yourself and put the query in the address:
-  `…/api/fileContent?spaceId=<space>&name=Q3%20notes.md`. Encode a `+` too, as `%2B`: left as it is, it arrives as a
-  space, and the file is made under the wrong name without a word.
+  takes curl 7.87 or later, and it encodes the description the same way. With an older curl, percent-encode both
+  yourself and put the query in the address:
+  `…/api/fileContent?spaceId=<space>&name=Q3%20notes.md&description=Notes%20of%20Q3`. Encode a `+` too, as `%2B`:
+  left as it is, it arrives as a space, and the file is made under the wrong name without a word.
 - The content must come from a file. `-T -` (from standard input) is refused, because it sends no length. For text
   you have in hand, write it to a temporary file first, or use `-X PUT --data-binary @-` in place of `-T`. The same
   goes for writing over a file.
-- An upload takes no description. To give the new file one, follow with `updateFile`.
 - `CONFLICT` means the name is taken in that folder: the file exists already. Write over it (below) or pick
   another name; in one folder a name is used once, and `Notes.md` and `notes.md` are two names.
 - `NOT_FOUND` means there is no folder `parentId`. Folders are not made for you: see
@@ -233,6 +240,45 @@ was written. Download the file again, make your change to the content it has now
 Do not just send the same content again with the new version: that throws away what the other writer did. If you
 cannot tell how to bring the two together, ask the user.
 
+Writing over a file leaves its description as it was. When it is no longer true of the content, follow with
+`updateFile`.
+
+## Describing what you make
+
+Every file and every folder you make takes a `description`: an upload, and `createFolder`. It is how the file is
+found afterwards. `getMatchingFiles` reads the name and the description and nothing else, so a file with no
+description is found only by somebody who already knows what it is called. Whoever looks may be a person or
+another agent, months from now, who has never seen the file. You have it in hand: say what it is.
+
+Write two or three sentences, up to 1024 characters, in the words somebody would look for it with:
+
+- what it holds, and what it is for;
+- what it is about: the subject, the people, the customer or project, the dates or the period;
+- what kind of thing it is, and where it came from: a transcript of which meeting, an export from which system,
+  the draft or the final version.
+
+```text
+name         rec_20261104_1432.m4a
+description  Recording of the weekly product meeting of 4 November 2026: the pricing page, the onboarding
+             test, hiring a second designer. 47 minutes, from Zoom.
+```
+
+- Do not say the name again, and do not say what is true of every file ("uploaded by the agent", "a PDF
+  document"): words that are in the name are looked at already, and words every file has find nothing.
+- Write in the language the people of the space write in. A name they would look for in two languages or two
+  spellings goes in both.
+- Say what you know. When you do not know what a file holds, look before you upload it: read the text, the first
+  rows, the title. For what you cannot open, say what you do know: where it came from, what it belongs to, when.
+- When you upload many files, each gets its own description, made from what that file is. A script that uploads
+  a folder builds a description for every file from what is known of it; one sentence pasted on all of them finds
+  all of them or none.
+- `description=` with nothing after it (`"description":""` for a folder) makes it with none. That is for when
+  nothing can be said, not for saving a step.
+
+A description has no versions and does not follow the content. When you write over a file so that the description
+is no longer true of it, change it with `updateFile`. A file you come across with no description, that you have
+read anyway, is worth one too.
+
 ## Writing to a path
 
 People say "save it as `/Reports/2026/summary.md`". Calls take ids, so:
@@ -248,11 +294,13 @@ People say "save it as `/Reports/2026/summary.md`". Calls take ids, so:
    from there down, one folder a call. Each answer has the `id` to use as the next `parentId`:
 
    ```sh
-   pm createFolder '{"spaceId":"<space>","parentId":null,"name":"Reports"}'
-   pm createFolder '{"spaceId":"<space>","parentId":"<id of Reports>","name":"2026"}'
+   pm createFolder '{"spaceId":"<space>","parentId":null,"name":"Reports",
+     "description":"Reports to the board, one folder a year"}'
+   pm createFolder '{"spaceId":"<space>","parentId":"<id of Reports>","name":"2026",
+     "description":"Board reports of 2026, by quarter"}'
    ```
 
-4. Upload the new file with that `parentId` and the name.
+4. Upload the new file with that `parentId`, the name and its description.
 
 ## Organising
 
@@ -266,9 +314,8 @@ pm moveFile     '{"spaceId":"<space>","fileId":"<file>","parentId":"<folder id>"
 Each answers with the file as it is afterwards. All of them work on folders as well as files; moving or renaming a
 folder changes the `path` of everything in it, and no `id`.
 
-A description is up to 1024 characters of plain words about a file or a folder: what it holds, where it came from,
-what to do with it. When you make a file that others will come across, give it one: `getMatchingFiles` looks in
-descriptions, so the words you write there are the words it will be found by.
+`createFolder` takes a description as an upload does, and `updateFile` puts a new one in the place of the old:
+what to write is in [Describing what you make](#describing-what-you-make).
 
 Unlike content, a name, a description and the folder a file is in have no versions: the one you replace is gone,
 and nothing says what it was. Before you write a new description, read the one the file has, and when you replace
@@ -463,7 +510,7 @@ role `owner`; the conversations take no role, and any member of the space talks.
 | `createSpace`          | write | `{name}`                                                       | `{space}`: the person owns it                                        |                         |
 | `updateSpace`          | write | `{spaceId, name}`: the new name of the space                   | `{space}`                                                            |                         |
 | `updateProfile`        | write | `{name}`: the name the person goes by                          | `{id, email, name}`                                                  |                         |
-| `createFolder`         | write | `{spaceId, parentId, name, description?}`                      | `{file}`                                                             | `NOT_FOUND`, `CONFLICT` |
+| `createFolder`         | write | `{spaceId, parentId, name, description}`                       | `{file}`                                                             | `NOT_FOUND`, `CONFLICT` |
 | `updateFile`           | write | `{spaceId, fileId, name?, description?}`: one at least         | `{file}`                                                             | `NOT_FOUND`, `CONFLICT` |
 | `moveFile`             | write | `{spaceId, fileId, parentId}`                                  | `{file}`                                                             | `NOT_FOUND`, `CONFLICT` |
 | `trashFile`            | write | `{spaceId, fileId}`                                            | `{}`                                                                 | `NOT_FOUND`             |
@@ -477,10 +524,10 @@ role `owner`; the conversations take no role, and any member of the space talks.
 
 And the address content is uploaded to, `/api/fileContent`:
 
-| Request | Kind  | Query                            | Answer                              | Can also fail with      |
-| ------- | ----- | -------------------------------- | ----------------------------------- | ----------------------- |
-| `PUT`   | write | `spaceId, parentId?, name`       | `{file}`: a new file                | `NOT_FOUND`, `CONFLICT` |
-| `PUT`   | write | `spaceId, fileId, baseVersionId` | `{file}`: a new version of the file | `NOT_FOUND`, `CONFLICT` |
+| Request | Kind  | Query                                   | Answer                              | Can also fail with      |
+| ------- | ----- | --------------------------------------- | ----------------------------------- | ----------------------- |
+| `PUT`   | write | `spaceId, parentId?, name, description` | `{file}`: a new file                | `NOT_FOUND`, `CONFLICT` |
+| `PUT`   | write | `spaceId, fileId, baseVersionId`        | `{file}`: a new version of the file | `NOT_FOUND`, `CONFLICT` |
 
 `restoreFileVersion` and both kinds of `PUT` add to what the space holds, so each can also fail with
 `SPACE_STORAGE_LIMIT_EXCEEDED` or `MEMBER_STORAGE_LIMIT_EXCEEDED`: see

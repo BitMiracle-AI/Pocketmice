@@ -8,7 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { createApiClient } from '@pocketmice/client/api';
 import { apiKeyAuthorization, createApiKey } from '@pocketmice/contract/domains/apiKey';
 import { SIGN_UP_PATH } from '@pocketmice/contract/domains/auth';
-import { FILE_CONTENT_PATH, getFileDownloadUrl } from '@pocketmice/contract/domains/file';
+import {
+  FILE_CONTENT_PATH,
+  FILE_DESCRIPTION_MAX_LENGTH,
+  FILE_NAME_MAX_LENGTH,
+  getFileDownloadUrl
+} from '@pocketmice/contract/domains/file';
 import { getServerInfo } from '@pocketmice/contract/domains/server';
 import { createSpace } from '@pocketmice/contract/domains/space';
 import { operationPath } from '@pocketmice/contract/operation';
@@ -148,7 +153,7 @@ async function newAgent() {
 
 /** Uploads content as a new file and returns the file the server answered with */
 async function upload(agent: Awaited<ReturnType<typeof newAgent>>, name: string, content: string) {
-  const uploaded = await fetch(contentUrl({ spaceId: agent.spaceId, name }), {
+  const uploaded = await fetch(contentUrl({ spaceId: agent.spaceId, name, description: '' }), {
     method: 'PUT',
     headers: agent.headers,
     body: content
@@ -181,6 +186,23 @@ test('a person signs up and makes a key, and an agent uploads a file with it and
   const downloaded = await fetch(where.url);
   assert.equal(downloaded.status, 200);
   assert.equal(await downloaded.text(), 'what the agent wrote');
+});
+
+test('the longest name with the longest description, in the script that takes the most bytes, fits the address of an upload', {
+  timeout: TEST_MS
+}, async () => {
+  const agent = await newAgent();
+  // The query of an upload is the one place where a long text is written into an address, and the server takes
+  // the head of a request only up to a size (16 KB, Node's own). A Chinese character is nine bytes there
+  const name = '名'.repeat(FILE_NAME_MAX_LENGTH);
+  const description = '述'.repeat(FILE_DESCRIPTION_MAX_LENGTH);
+  const address = contentUrl({ spaceId: agent.spaceId, name, description });
+
+  const uploaded = await fetch(address, { method: 'PUT', headers: agent.headers, body: 'x' });
+
+  assert.equal(uploaded.status, 200, `a request line of ${address.length} bytes should have been taken`);
+  const { file } = (await uploaded.json()) as { file: { name: string; description: string } };
+  assert.deepEqual([file.name, file.description], [name, description]);
 });
 
 test('an agent whose host speaks MCP connects with the same key, and reads the file with a tool', {
@@ -232,7 +254,7 @@ test('told to stop, the process answers the upload it has in hand, takes no new 
   const started = api;
   assert.ok(started, 'the api should be running');
   const { hostname, port } = new URL(base);
-  const url = new URL(contentUrl({ spaceId: agent.spaceId, name: 'half.txt' }));
+  const url = new URL(contentUrl({ spaceId: agent.spaceId, name: 'half.txt', description: '' }));
 
   // An upload of ten bytes that has sent five when the process is told to stop
   const socket = connect(Number(port), hostname);

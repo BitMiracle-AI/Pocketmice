@@ -1,6 +1,8 @@
 import {
+  DESCRIBED_WHEN_MADE,
   FILE_CONTENT_PATH,
   fileContentPath,
+  fileDescription,
   fileName,
   getFileDownloadUrl,
   type NewFileQuery,
@@ -155,12 +157,20 @@ const createFile = tool({
   description:
     'Makes a file with this text as its content, in the folder parentId or directly in the space when parentId is ' +
     `null. Answers with the file. Only text is written this way: anything else is uploaded to ${FILE_CONTENT_PATH}. ` +
-    'NOT_FOUND: there is no folder parentId. CONFLICT: the name is taken there. SPACE_STORAGE_LIMIT_EXCEEDED: ' +
+    DESCRIBED_WHEN_MADE +
+    ' NOT_FOUND: there is no folder parentId. CONFLICT: the name is taken there. SPACE_STORAGE_LIMIT_EXCEEDED: ' +
     'the space may not hold this much more (see getSpaceSize). MEMBER_STORAGE_LIMIT_EXCEEDED: the space may, and ' +
     'the caller may not (see getMembers). For both, only the owner of the space can help.',
   kind: 'write',
-  input: z.strictObject({ spaceId: id, parentId: id.nullable(), name: fileName, content: z.string() }),
-  run: ({ spaceId, parentId, name, content }, send) => upload(send, { spaceId, parentId, name }, content)
+  input: z.strictObject({
+    spaceId: id,
+    parentId: id.nullable(),
+    name: fileName,
+    description: fileDescription,
+    content: z.string()
+  }),
+  run: ({ spaceId, parentId, name, description, content }, send) =>
+    upload(send, { spaceId, parentId, name, description }, content)
 });
 
 const updateFileContent = tool({

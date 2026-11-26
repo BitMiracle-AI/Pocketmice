@@ -35,7 +35,7 @@ async function makeSpace(owner: CurrentUser, name = 'Research notes') {
 
 /** Makes a folder as this person, in the folder parentId or directly in the space, and returns its id */
 async function makeFolder(person: CurrentUser, spaceId: string, parentId: string | null, name: string) {
-  const result = await api.as(person)(createFolder, { spaceId, parentId, name });
+  const result = await api.as(person)(createFolder, { spaceId, parentId, name, description: '' });
   assert.ok(result.ok, `createFolder "${name}" should have worked: ${JSON.stringify(result)}`);
   return result.data.file.id;
 }
@@ -53,7 +53,7 @@ async function upload(
   const path = fileContentPath(
     'over' in target
       ? { spaceId, fileId: target.over.id, baseVersionId: target.over.version.id }
-      : { spaceId, parentId: target.parentId, name: target.name }
+      : { spaceId, parentId: target.parentId, name: target.name, description: '' }
   );
   const body = Buffer.alloc(bytes, 'a');
   const response = await api.send(person, path, {

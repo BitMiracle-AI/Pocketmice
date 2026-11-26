@@ -29,7 +29,9 @@ export function sendContent(target: Target, content: Blob, progress: (sent: numb
     request.onabort = () => resolve({ ok: false, code: 'UNREACHABLE' });
   });
 
-  request.open('PUT', apiUrl(fileContentPath(target)));
+  // Making a file asks what it is, and the page does not ask the person as a file goes up: it goes up with no
+  // description, said as an empty one. The person writes it afterwards, in the pane of the file
+  request.open('PUT', apiUrl(fileContentPath('name' in target ? { ...target, description: '' } : target)));
   // The api is at another origin: the sign-in cookie goes along only when the request says so
   request.withCredentials = true;
   request.send(content);
