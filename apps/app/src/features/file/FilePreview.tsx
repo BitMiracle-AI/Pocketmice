@@ -1,7 +1,7 @@
 import { ArrowExpand01Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { failureOfThrown } from '@pocketmice/client/api';
-import { DOWNLOAD_URL_SECONDS, getFileDownloadUrl } from '@pocketmice/contract/domains/file';
+import { DOWNLOAD_URL_SECONDS, getFileDownloadUrl, getFileOfficeView } from '@pocketmice/contract/domains/file';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { cn } from 'cn';
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
@@ -11,11 +11,13 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { serverInfoQuery } from '@/features/auth/serverInfo';
 import { useCurrentSpace } from '@/features/space/CurrentSpaceProvider';
 import { ApiFailure, call, thrownText } from '@/lib/api';
 import { formatSize } from '@/lib/format';
 import { FileIcon } from './FileIcon';
 import type { DriveFile } from './files';
+import { OfficeEditor, type OfficeView } from './OfficeEditor';
 import {
   dataAddressOf,
   isMarkdown,
@@ -30,15 +32,17 @@ import {
 import { rowsOf } from './rows';
 import { fileText } from './text';
 
-// What a file holds, shown where the file is picked: the start of a text, a picture, a PDF, or a video or a sound
-// (preview.ts says which). It is shown twice: small, in a box beside what else is known of the file, and large,
-// in a dialog.
-// The box is kept cheap: a text is plain there, and nothing is fetched for it of a PDF, a video or a sound. Large,
-// a text is coloured as the language its name says, one written in Markdown is laid out as the document it is,
-// one that is a table (a CSV) as a table, a PDF is read in the reader the browser has, and a video or a sound is
-// played by the player it has.
+// What a file holds, shown where the file is picked: the start of a text, a picture, a PDF, a video or a sound, or
+// an Office document (preview.ts says which). It is shown twice: small, in a box beside what else is known of the
+// file, and large, in a dialog.
+// The box is kept cheap: a text is plain there, and nothing is fetched for it of a PDF, a video, a sound or an
+// Office document. Large, a text is coloured as the language its name says, one written in Markdown is laid out
+// as the document it is, one that is a table (a CSV) as a table, a PDF is read in the reader the browser has, a
+// video or a sound is played by the player it has, and an Office document is shown by the document server.
 // The page asks the api where the bytes are (getFileDownloadUrl), and they are fetched there, from the storage:
-// by the page, for what it draws itself, and by the player, a part at a time, for what is played.
+// by the page, for what it draws itself, and by the player, a part at a time, for what is played. Of an Office
+// document the page fetches nothing: it asks the api what to hand the document server (getFileOfficeView), which
+// fetches the document itself.
 
 /** How long the bytes of a preview nobody is looking at are kept, in milliseconds */
 const KEPT_FOR_MS = 60_000;
@@ -102,6 +106,25 @@ function playedFromQuery(spaceId: string, fileId: string, versionId: string) {
 }
 
 /**
+ * What the document server is handed to show one version of a file. It is kept only while the document is shown:
+ * it is opened within a few minutes or not at all, so the one of an earlier look at the file is of no use to the
+ * next. And it is kept under the version, as the bytes are, and not under the space: what happens in the space
+ * does not have it asked for again, which would make the document that is open be opened anew.
+ */
+function officeViewQuery(spaceId: string, fileId: string, versionId: string) {
+  return queryOptions<OfficeView, ApiFailure<'NOT_FOUND'>>({
+    queryKey: ['fileOfficeView', versionId],
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
+    queryFn: async () => {
+      const asked = await call(getFileOfficeView, { spaceId, fileId, versionId });
+      if (!asked.ok) throw new ApiFailure<'NOT_FOUND'>(asked.code, asked.message);
+      return asked.data;
+    }
+  });
+}
+
+/**
  * Whether an address the api answered with at answeredAt (as the cache tells it, dataUpdatedAt) is past its time,
  * or close to it.
  * - Both times are read off the clock that tells the time of day, which goes on while the machine sleeps. The
@@ -123,9 +146,11 @@ const Markdown = lazy(() => import('@/components/Markdown').then((module) => ({ 
  */
 export function FilePreview({ file }: { file: DriveFile }) {
   const [large, setLarge] = useState(false);
+  // Until the server has said whether it shows Office documents, one is taken for what the page does not draw
+  const office = useQuery(serverInfoQuery).data?.officePreview === true;
   const version = file.version;
   if (!version) return null;
-  const preview = previewOf(file.name, version.size);
+  const preview = previewOf(file.name, version.size, office);
 
   return (
     <>
@@ -137,10 +162,10 @@ export function FilePreview({ file }: { file: DriveFile }) {
           </Quiet>
         ) : (
           <>
-            {preview.kind === 'pdf' || preview.kind === 'media' ? (
+            {preview.kind === 'pdf' || preview.kind === 'media' || preview.kind === 'office' ? (
               <Quiet>
                 <FileIcon name={file.name} className="size-10" />
-                {preview.kind === 'pdf' ? fileText.previewPdf : fileText.previewMedia}
+                {preview.kind === 'media' ? fileText.previewMedia : fileText.previewRead}
               </Quiet>
             ) : (
               <Small file={file} versionId={version.id} preview={preview} className="size-full" />
@@ -214,8 +239,8 @@ function Failed({ file, className, children }: { file: DriveFile; className: str
 /** What can be shown of a file: every way of showing one but none */
 type Shown = Exclude<Preview, { kind: 'none' }>;
 
-/** What the page draws from bytes it fetches itself: every way of showing a file but playing it */
-type Drawn = Exclude<Shown, { kind: 'media' }>;
+/** What the page draws from bytes it fetches itself: not what a player plays, or the document server shows */
+type Drawn = Exclude<Shown, { kind: 'media' | 'office' }>;
 
 /**
  * The bytes a preview is drawn from, in a box of the size className gives: while they are on their way the box
@@ -287,7 +312,7 @@ function Small({
 /**
  * The content shown large. A text written in Markdown is laid out as the document it is, and one that is a table
  * as a table, each with its text as it is written one tab away; any other text is coloured as the language its
- * name says. A picture, a PDF and what is played are on a ground of their own.
+ * name says. A picture, a PDF, what is played and an Office document are on a ground of their own.
  */
 function Large({
   file,
@@ -303,6 +328,10 @@ function Large({
   // Another version is another thing to play: the player begins anew for it
   if (preview.kind === 'media') {
     return <Player key={versionId} file={file} versionId={versionId} preview={preview} className={className} />;
+  }
+  // And another version is another document
+  if (preview.kind === 'office') {
+    return <Office key={versionId} file={file} versionId={versionId} className={className} />;
   }
   return (
     <Fetched
@@ -407,6 +436,33 @@ function Pdf({ bytes, file, className }: { bytes: ArrayBuffer; file: DriveFile; 
     );
   }
   return address && <iframe src={address} title={file.name} className={cn('border-0', className)} />;
+}
+
+/**
+ * An Office document, shown by the document server (OfficeEditor.tsx), read only. The api is asked what to hand
+ * it each time a document is shown large: who may see the file is settled then, as for a download.
+ * A document the document server cannot show (it is larger than it fetches, it is not what its name says, it
+ * cannot be converted), and a document server that cannot be reached, end the same way: the page says that the
+ * document cannot be shown here. Opening the file large again tries again, and it is downloaded as any file is.
+ */
+function Office({ file, versionId, className }: { file: DriveFile; versionId: string; className: string }) {
+  const space = useCurrentSpace();
+  const view = useQuery(officeViewQuery(space.id, file.id, versionId));
+  const [failed, setFailed] = useState(false);
+
+  if (view.isPending) return <Waiting className={className} />;
+  if (view.isError || failed) {
+    return (
+      <Failed file={file} className={className}>
+        {view.isError ? thrownText(view.error) : fileText.previewNotShown}
+      </Failed>
+    );
+  }
+  return (
+    <div className="overflow-hidden rounded-2xl bg-muted">
+      <OfficeEditor view={view.data} className={className} onFailed={() => setFailed(true)} />
+    </div>
+  );
 }
 
 /**

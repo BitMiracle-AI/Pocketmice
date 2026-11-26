@@ -139,13 +139,15 @@ export const en = {
   /** Under a text that is longer than what is shown of it */
   previewCut: (size: string) => `The first ${size} of the file.`,
   previewOpen: 'Enlarge the preview',
-  /** In the small box of a PDF, which is read only once it is opened large */
-  previewPdf: 'Enlarge it to read it here',
+  /** In the small box of a PDF or an Office document, which is read only once it is opened large */
+  previewRead: 'Enlarge it to read it here',
   previewNotPdf: 'This file is not a PDF',
   /** In the small box of a video or a sound, which is played only once it is opened large */
   previewMedia: 'Enlarge it to play it here',
   /** In place of a player that could not play the file: the browser does not know what is in it, or lost it */
   previewNotPlayable: 'This file cannot be played here',
+  /** In place of an Office document the document server could not show, or that could not be reached */
+  previewNotShown: 'This document cannot be shown here',
   /** The ways a text is shown large: one written in Markdown as a document, one that is a table as a table, and
    * either as it is written */
   previewDocument: 'Document',
