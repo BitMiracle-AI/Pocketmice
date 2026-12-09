@@ -168,7 +168,8 @@ const Markdown = lazy(() => import('@/components/Markdown').then((module) => ({ 
 
 /**
  * The preview of a file as it is now: a box of one shape whatever the file is, and, when there is something to
- * show, a button that shows it large, in a dialog.
+ * show, a button that shows it large: in a dialog that is the whole window but for a margin, where the content
+ * has all the room the name of the file leaves.
  */
 export function FilePreview({ file }: { file: DriveFile }) {
   const [large, setLarge] = useState(false);
@@ -211,7 +212,7 @@ export function FilePreview({ file }: { file: DriveFile }) {
       </AspectRatio>
 
       <Dialog open={large} onOpenChange={setLarge}>
-        <DialogContent className="sm:max-w-4xl">
+        <DialogContent className="flex h-[calc(100dvh-2rem)] flex-col sm:max-w-[calc(100%-2rem)]">
           <DialogHeader>
             <DialogTitle className="pr-10 leading-normal break-words">{file.name}</DialogTitle>
             {preview.kind === 'text' && preview.cut && (
@@ -219,13 +220,11 @@ export function FilePreview({ file }: { file: DriveFile }) {
             )}
           </DialogHeader>
           {large && preview.kind !== 'none' && (
-            <Large
-              file={file}
-              versionId={version.id}
-              size={version.size}
-              preview={preview}
-              className="h-[70vh] w-full"
-            />
+            // The dialog is a column, and this is what the name leaves of it. A column gives its content its own
+            // width; the grid a dialog is otherwise grows as wide as a table of many columns, out of the window
+            <div className="min-h-0 flex-1">
+              <Large file={file} versionId={version.id} size={version.size} preview={preview} className="size-full" />
+            </div>
           )}
         </DialogContent>
       </Dialog>
@@ -353,10 +352,10 @@ function Small({
 }
 
 /**
- * The content shown large. A text written in Markdown is laid out as the document it is, and one that is a table
- * as a table, each with its text as it is written one tab away; any other text is coloured as the language its
- * name says. A picture, a PDF, what is played and an Office document are on a ground of their own. What an
- * archive holds is a table.
+ * The content shown large, in a box of the size className gives. A text written in Markdown is laid out as the
+ * document it is, and one that is a table as a table, each with its text as it is written one tab away; any other
+ * text is coloured as the language its name says. A picture, a PDF, what is played and an Office document are on
+ * a ground of their own. What an archive holds is a table.
  */
 function Large({
   file,
@@ -390,31 +389,32 @@ function Large({
       draw={(bytes) => {
         if (preview.kind === 'image') {
           return (
-            <div className="overflow-hidden rounded-2xl bg-muted">
-              <Picture bytes={bytes} preview={preview} name={file.name} className={className} />
+            <div className={cn('overflow-hidden rounded-2xl bg-muted', className)}>
+              <Picture bytes={bytes} preview={preview} name={file.name} className="size-full" />
             </div>
           );
         }
         if (preview.kind === 'pdf') {
           return (
-            <div className="overflow-hidden rounded-2xl bg-muted">
-              <Pdf bytes={bytes} file={file} className={className} />
+            <div className={cn('overflow-hidden rounded-2xl bg-muted', className)}>
+              <Pdf bytes={bytes} file={file} className="size-full" />
             </div>
           );
         }
         const text = textOf(bytes, preview.cut);
-        const waiting = <Waiting className={className} />;
+        const waiting = <Waiting className="size-full" />;
         const separator = separatorOf(file.name);
         if (separator !== null) {
           return (
             <TwoWays
               laidOut={fileText.previewTable}
-              first={<Rows rows={rowsOf(text, separator, preview.cut)} className={className} />}
+              first={<Rows rows={rowsOf(text, separator, preview.cut)} className="size-full" />}
               source={
                 <Suspense fallback={waiting}>
-                  <Code text={text} language={null} className={className} />
+                  <Code text={text} language={null} className="size-full" />
                 </Suspense>
               }
+              className={className}
             />
           );
         }
@@ -424,19 +424,23 @@ function Large({
               laidOut={fileText.previewDocument}
               first={
                 <Suspense fallback={waiting}>
-                  <Markdown text={text} className={cn('overflow-auto px-1 py-2', className)} />
+                  {/* The box scrolls; the document in it is a column no wider than its lines read well at */}
+                  <div className="size-full overflow-auto">
+                    <Markdown text={text} className="mx-auto max-w-4xl px-1 py-2" />
+                  </div>
                 </Suspense>
               }
               source={
                 <Suspense fallback={waiting}>
-                  <Code text={text} language="markdown" className={className} />
+                  <Code text={text} language="markdown" className="size-full" />
                 </Suspense>
               }
+              className={className}
             />
           );
         }
         return (
-          <Suspense fallback={waiting}>
+          <Suspense fallback={<Waiting className={className} />}>
             <Code text={text} language={languageOf(file.name)} className={className} />
           </Suspense>
         );
@@ -446,18 +450,32 @@ function Large({
 }
 
 /**
- * A text shown two ways, a tab each: first laid out as what it is written to be, under the name laidOut, and
- * then as it is written
+ * A text shown two ways, a tab each, in a box of the size className gives: first laid out as what it is written
+ * to be, under the name laidOut, and then as it is written. Each way has what the tabs leave of the box
  */
-function TwoWays({ laidOut, first, source }: { laidOut: string; first: ReactNode; source: ReactNode }) {
+function TwoWays({
+  laidOut,
+  first,
+  source,
+  className
+}: {
+  laidOut: string;
+  first: ReactNode;
+  source: ReactNode;
+  className: string;
+}) {
   return (
-    <Tabs defaultValue="laidOut">
+    <Tabs defaultValue="laidOut" className={className}>
       <TabsList>
         <TabsTrigger value="laidOut">{laidOut}</TabsTrigger>
         <TabsTrigger value="source">{fileText.previewSource}</TabsTrigger>
       </TabsList>
-      <TabsContent value="laidOut">{first}</TabsContent>
-      <TabsContent value="source">{source}</TabsContent>
+      <TabsContent value="laidOut" className="min-h-0">
+        {first}
+      </TabsContent>
+      <TabsContent value="source" className="min-h-0">
+        {source}
+      </TabsContent>
     </Tabs>
   );
 }
@@ -520,11 +538,11 @@ function Archive({
     ...entries.map((entry) => (entry.folder ? [`${entry.name}/`, ''] : [entry.name, formatSize(entry.size)]))
   ];
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cn('flex flex-col gap-2', className)}>
       {entries.length < of && (
         <p className="text-sm text-muted-foreground">{fileText.previewZipCut(entries.length, of)}</p>
       )}
-      <Rows rows={rows} className={className} />
+      <Rows rows={rows} className="min-h-0 flex-1" />
     </div>
   );
 }
@@ -550,8 +568,8 @@ function Office({ file, versionId, className }: { file: DriveFile; versionId: st
     );
   }
   return (
-    <div className="overflow-hidden rounded-2xl bg-muted">
-      <OfficeEditor view={view.data} className={className} onFailed={() => setFailed(true)} />
+    <div className={cn('overflow-hidden rounded-2xl bg-muted', className)}>
+      <OfficeEditor view={view.data} className="size-full" onFailed={() => setFailed(true)} />
     </div>
   );
 }
@@ -669,8 +687,8 @@ function Player({
     );
   }
   return (
-    <div className="overflow-hidden rounded-2xl bg-muted">
-      <video {...playing} playsInline className={cn('bg-black', className)}>
+    <div className={cn('overflow-hidden rounded-2xl bg-muted', className)}>
+      <video {...playing} playsInline className="size-full bg-black">
         {source}
       </video>
     </div>
